@@ -1,1 +1,7 @@
 __pycache__/
+*.pyc
+.omc/
+.gjc/
+.DS_Store
+bruno/.env
+node_modules/
