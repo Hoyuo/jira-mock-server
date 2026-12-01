@@ -1,0 +1,36 @@
+info:
+  name: "GET 퇴근 (ATT-101): GET 파일이 없어 빈 응답"
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/attendance/clock-out"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-101
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("clock-out.GET.json 은 어디에도 없어서 응답한 파일이 없다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("none");
+        });
+
+        test("파일이 없으면 200과 빈 JSON이 온다", () => {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody()).to.deep.equal({});
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  파일 이름은 `<endpoint>.<METHOD>.json` 입니다. `/attendance/clock-out` 에는 `clock-out.POST.json` 만 있고 `clock-out.GET.json` 은 없습니다.
+
+  그래서 같은 주소라도 GET으로 보내면 맞는 파일이 없고, 서버는 200과 빈 JSON `{}` 으로 답합니다. 이때 응답 헤더는 `x-mock-file: none` 입니다.

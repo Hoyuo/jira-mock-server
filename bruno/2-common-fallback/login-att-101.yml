@@ -1,0 +1,43 @@
+info:
+  name: "로그인 (ATT-101): common 파일, 200"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/auth/login"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-101
+  body:
+    type: json
+    data: |-
+      {
+        "email": "user@example.com",
+        "password": "password"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ATT-101 폴더에 이 endpoint의 파일이 없어서 common 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("common/auth/login.POST.json");
+        });
+
+        test("common 파일의 본문이 온다", () => {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().data.accessToken).to.equal("mock-access-token");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  ATT-101 폴더에는 로그인 파일이 없어서 `mocks/common/auth/login.POST.json` 이 응답합니다.
+
+  바로 아래 요청은 같은 로그인을 ATT-102로 보냅니다.

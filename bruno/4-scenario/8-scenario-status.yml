@@ -1,0 +1,30 @@
+info:
+  name: "지금 시나리오 보기"
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{baseUrl}}/_mock/scenario"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-104
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("지금 시나리오와 고를 수 있는 시나리오 목록이 온다", () => {
+          expect(res.getBody().scenario).to.equal("server-error");
+          expect(res.getBody().scenarios).to.deep.equal(["clocked-out", "server-error"]);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `scenario` 는 지금 고른 시나리오(없으면 `null`), `scenarios` 는 `mocks/ATT-104/_scenarios/` 아래의 폴더 이름입니다.

@@ -1,0 +1,35 @@
+info:
+  name: "endpoint 목록 (/_mock/routes)"
+  type: http
+  seq: 3
+
+http:
+  method: GET
+  url: "{{baseUrl}}/_mock/routes"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("common 폴더의 파일이 endpoint 목록으로 나온다", () => {
+          expect(res.getBody().common).to.include("POST /attendance/clock-out");
+          expect(res.getBody().common).to.include("GET /users/{id}");
+        });
+
+        test("티켓 폴더는 그 폴더에 있는 endpoint만 나온다", () => {
+          expect(res.getBody()["ATT-101"]).to.include("POST /attendance/clock-out");
+          expect(res.getBody()["ATT-101"]).to.not.include("POST /attendance/clock-in");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  서버가 지금 읽을 수 있는 응답 파일을 폴더별로 보여 줍니다. `attendance/clock-out.POST.json` 은 `POST /attendance/clock-out` 으로 나옵니다.
+
+  주소 뒤에 `?ticket=ATT-101` 을 붙이면 `common` 과 그 티켓만 나옵니다.
+  시나리오 폴더는 `ATT-104/_scenarios/clocked-out` 처럼 따로 나옵니다.

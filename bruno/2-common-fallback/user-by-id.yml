@@ -1,0 +1,34 @@
+info:
+  name: "사용자 42 (ATT-101): common의 {id} 파일"
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{baseUrl}}/users/42"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-101
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("파일 이름의 {id} 자리는 아무 값과 맞는다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("common/users/{id}.GET.json");
+        });
+
+        test("요청 경로의 42가 응답에 들어간다", () => {
+          expect(res.getBody().data.id).to.equal("42");
+          expect(res.getBody().data.name).to.equal("사용자 42");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `mocks/common/users/{id}.GET.json` 이 응답합니다. 주소의 `42` 를 다른 값으로 바꿔 보내면 응답 `data` 의 `id` 와 `name` 도 따라 바뀝니다.

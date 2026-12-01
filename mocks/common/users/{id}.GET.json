@@ -1,0 +1,4 @@
+{
+  "id": "{{params.id}}",
+  "name": "사용자 {{params.id}}"
+}

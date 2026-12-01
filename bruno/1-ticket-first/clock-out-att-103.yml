@@ -1,0 +1,36 @@
+info:
+  name: "퇴근 (ATT-103): common 파일"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/attendance/clock-out"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-103
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ATT-103 폴더에 이 endpoint의 파일이 없어서 common 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("common/attendance/clock-out.POST.json");
+        });
+
+        test("응답 껍데기는 ATT-103 폴더의 _envelope.json 을 쓴다", () => {
+          expect(res.getBody().result).to.equal(true);
+          expect(res.getBody().payload.clockedOutAt).to.equal("2026-12-01T18:00:00+09:00");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `mocks/ATT-103/` 에는 `attendance/clock-out.POST.json` 이 없습니다. 그래서 `mocks/common/attendance/clock-out.POST.json` 이 응답합니다.
+
+  ATT-103 폴더에는 `_envelope.json` 만 있습니다. 본문은 common 것이고, 본문을 감싸는 껍데기(`result`, `payload`)만 ATT-103 것입니다.

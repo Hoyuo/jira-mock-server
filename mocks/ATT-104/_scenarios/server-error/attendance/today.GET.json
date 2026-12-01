@@ -1,0 +1,7 @@
+{
+  "_mock": { "status": 500 },
+  "body": {
+    "code": "INTERNAL_ERROR",
+    "message": "잠시 후 다시 시도해 주세요."
+  }
+}

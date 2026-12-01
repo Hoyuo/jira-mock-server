@@ -1,0 +1,36 @@
+info:
+  name: "GET /hello (ATT-999): 파일을 만들어 보기"
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/hello"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-999
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `mocks/ATT-999/` 폴더는 아직 없습니다. 파일을 만들고 고치고 지우면서 응답이 바뀌는 것을 봅니다. 서버는 띄워 둔 채로 둡니다.
+
+  1. 그대로 Send 합니다. 파일이 없어서 `{}` 가 옵니다(`x-mock-file: none`).
+  2. 프로젝트 루트에서 파일을 만들고 Send 합니다. 응답의 `data` 에 방금 넣은 내용이 옵니다(`x-mock-file: ATT-999/hello.GET.json`).
+
+     ```bash
+     mkdir -p mocks/ATT-999
+     echo '{ "greeting": "안녕하세요" }' > mocks/ATT-999/hello.GET.json
+     ```
+
+  3. 파일 내용을 고치고 Send 합니다. 고친 내용이 옵니다.
+  4. `X-Jira-Ticket` 값을 `ATT-101` 로 바꿔 Send 합니다. 그 티켓 폴더에는 이 파일이 없어서 `{}` 가 옵니다.
+  5. `rm -r mocks/ATT-999` 로 지우고 `ATT-999` 로 Send 합니다. 다시 `{}` 가 옵니다.
+
+  응답이 `data` 안에 들어가는 것은 공통 껍데기 `mocks/common/_envelope.json` 때문입니다.
+  이 요청에는 Tests가 없어서, 어느 단계에서 컬렉션을 Run 해도 실패로 표시되지 않습니다.

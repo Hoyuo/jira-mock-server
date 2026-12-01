@@ -1,0 +1,41 @@
+info:
+  name: "퇴근 (ATT-102): 티켓 파일, 3초 지연"
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/attendance/clock-out"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-102
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ATT-102 폴더의 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("ATT-102/attendance/clock-out.POST.json");
+        });
+
+        test("같은 endpoint인데 ATT-101과 다른 응답이 온다", () => {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().data.clockedOutAt).to.equal("2026-12-01T18:30:00+09:00");
+        });
+
+        test("그 파일에 적은 대로 3초 뒤에 온다", () => {
+          expect(res.getResponseTime()).to.be.at.least(2900);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  바로 위 요청과 주소·메서드가 같고 `X-Jira-Ticket` 만 `ATT-102` 입니다.
+
+  `mocks/ATT-102/attendance/clock-out.POST.json` 이 응답합니다. 이 파일에 `delayMs: 3000` 이 있어서 3초 뒤에 옵니다.
+  ATT-101에서 한 작업과 ATT-102에서 한 작업이 서로의 응답을 바꾸지 않는 것을 볼 수 있습니다.

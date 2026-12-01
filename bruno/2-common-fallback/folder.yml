@@ -1,0 +1,4 @@
+info:
+  name: "2. 티켓 폴더에 없으면 common"
+  type: folder
+  seq: 2

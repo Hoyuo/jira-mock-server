@@ -1,0 +1,35 @@
+info:
+  name: "오늘 (ATT-104): clocked-out 이면 퇴근함"
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{baseUrl}}/attendance/today"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-104
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("clocked-out 시나리오 폴더의 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-scenario")).to.equal("clocked-out");
+          expect(res.getHeader("x-mock-file")).to.equal("ATT-104/_scenarios/clocked-out/attendance/today.GET.json");
+        });
+
+        test("퇴근한 상태다", () => {
+          expect(res.getBody().data.status).to.equal("OFF");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  "오늘 (ATT-104): 기본은 근무 중" 요청과 주소·헤더가 같은데 응답이 다릅니다.
+  지금 시나리오가 `clocked-out` 이라서 `mocks/ATT-104/_scenarios/clocked-out/attendance/today.GET.json` 을 티켓 폴더보다 먼저 찾습니다.

@@ -1,0 +1,37 @@
+info:
+  name: "퇴근 (ATT-104): 1번 응답 200, 그다음 clocked-out 으로"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/attendance/clock-out"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-104
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("티켓 폴더의 퇴근 파일이 200으로 응답한다", () => {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getHeader("x-mock-file")).to.equal("ATT-104/attendance/clock-out.POST.json");
+        });
+
+        test("퇴근 시각이 온다", () => {
+          expect(res.getBody().data.clockedOutAt).to.equal("2026-12-01T18:00:00+09:00");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `mocks/ATT-104/attendance/clock-out.POST.json` 에 `"_mock": { "scenario": "clocked-out" }` 이 있습니다.
+  그래서 이 응답을 보낸 뒤 ATT-104 의 시나리오가 `clocked-out` 으로 바뀝니다. 앱이 퇴근 요청을 보내는 것만으로 다음 응답들이 바뀌므로 테스트가 중간에 끼어들 필요가 없습니다.
+
+  이 응답에는 `x-mock-scenario` 헤더가 없습니다. 헤더는 이 응답을 고를 때의 시나리오이고, 바뀐 시나리오는 다음 요청부터 보입니다.

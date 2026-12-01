@@ -1,0 +1,35 @@
+info:
+  name: "오늘 (ATT-104): server-error 면 500"
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{baseUrl}}/attendance/today"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-104
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("server-error 시나리오 폴더의 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-scenario")).to.equal("server-error");
+          expect(res.getHeader("x-mock-file")).to.equal("ATT-104/_scenarios/server-error/attendance/today.GET.json");
+        });
+
+        test("500과 오류 본문이 온다", () => {
+          expect(res.getStatus()).to.equal(500);
+          expect(res.getBody().code).to.equal("INTERNAL_ERROR");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `server-error` 시나리오 폴더에는 `attendance/today.GET.json` 만 있습니다. 그래서 오늘 조회만 500이고, 다른 endpoint는 티켓 폴더나 common 응답 그대로입니다.

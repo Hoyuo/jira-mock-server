@@ -1,0 +1,37 @@
+info:
+  name: "퇴근 (ATT-101): 티켓 파일, 409"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/attendance/clock-out"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-101
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ATT-101 폴더의 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("ATT-101/attendance/clock-out.POST.json");
+        });
+
+        test("그 파일에 적은 409와 본문이 온다", () => {
+          expect(res.getStatus()).to.equal(409);
+          expect(res.getBody().code).to.equal("ALREADY_CLOCKED_OUT");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  `X-Jira-Ticket: ATT-101` 이라서 `mocks/ATT-101/attendance/clock-out.POST.json` 이 응답합니다.
+
+  `common` 에도 같은 이름의 파일이 있지만(200), 티켓 폴더가 먼저라서 이 파일의 409가 옵니다.
+  응답한 파일은 응답 헤더 `x-mock-file` 에 나옵니다.

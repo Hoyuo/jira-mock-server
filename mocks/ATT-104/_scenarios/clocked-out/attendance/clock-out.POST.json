@@ -1,0 +1,7 @@
+{
+  "_mock": { "status": 409 },
+  "body": {
+    "code": "ALREADY_CLOCKED_OUT",
+    "message": "이미 퇴근 처리되었습니다."
+  }
+}

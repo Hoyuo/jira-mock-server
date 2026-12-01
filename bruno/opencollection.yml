@@ -1,0 +1,50 @@
+opencollection: 1.0.0
+
+info:
+  name: jira-mock-server
+
+request:
+  variables:
+    - name: baseUrl
+      value: http://localhost:3000
+
+docs:
+  content: |-
+    # jira-mock-server 확인용 요청
+
+    목 서버가 요청 헤더의 티켓 번호로 응답 파일을 고르는지 직접 보내 보는 요청 모음입니다.
+
+    ## 준비
+
+    프로젝트 루트에서 서버를 띄웁니다.
+
+    ```bash
+    python3 server.py
+    ```
+
+    서버 주소는 컬렉션 변수 `baseUrl`(기본값 `http://localhost:3000`)입니다. 서버를 다른 포트로 띄웠다면 컬렉션 설정에서 `baseUrl` 을 고칩니다.
+
+    ## 보는 법
+
+    - 요청마다 `X-Jira-Ticket` 헤더 값이 다릅니다. 이 값이 `mocks/` 아래의 폴더 이름입니다.
+    - 응답한 파일은 응답 헤더 `x-mock-file`에 나옵니다. 서버 콘솔에도 같은 내용이 찍힙니다.
+    - 티켓이 시나리오를 골랐으면 응답 헤더 `x-mock-scenario`에 그 이름이 나옵니다.
+    - 요청마다 기대하는 결과가 Tests에 들어 있습니다. 컬렉션을 Run 하면 전부 한 번에 확인합니다.
+
+    ## 서버가 파일을 찾는 순서
+
+    ```
+    POST /attendance/clock-out   (X-Jira-Ticket: ATT-101)
+      1) mocks/ATT-101/attendance/clock-out.POST.json   있으면 이 파일
+      2) mocks/common/attendance/clock-out.POST.json    없으면 이 파일
+      3) 둘 다 없으면 200 과 빈 JSON {}
+    ```
+
+    티켓이 시나리오를 골랐으면 `mocks/<티켓>/_scenarios/<시나리오>/` 를 1)보다 먼저 찾습니다. "4. 시나리오로 응답 바꾸기" 폴더에서 봅니다.
+  type: text/markdown
+bundled: false
+extensions:
+  bruno:
+    ignore:
+      - node_modules
+      - .git

@@ -1,0 +1,31 @@
+info:
+  name: "4. 시나리오로 응답 바꾸기"
+  type: folder
+  seq: 4
+
+docs: |-
+  같은 endpoint의 응답을 1번에서 2번으로 바꿔 가며 봅니다. 위에서부터 차례로 보내거나 이 폴더를 Run 합니다.
+
+  ## ATT-104 의 파일
+
+  ```
+  mocks/ATT-104/
+    attendance/today.GET.json            기본: 근무 중
+    attendance/clock-out.POST.json       퇴근 200. 보낸 뒤 clocked-out 시나리오로 바꾼다
+    _scenarios/
+      clocked-out/
+        attendance/today.GET.json        퇴근함
+        attendance/clock-out.POST.json   409 이미 퇴근
+      server-error/
+        attendance/today.GET.json        500
+  ```
+
+  시나리오를 고르면 `_scenarios/<이름>/` 을 티켓 폴더보다 먼저 찾습니다. 시나리오 폴더에 없는 endpoint는 티켓 폴더, 그다음 common 에서 찾습니다.
+
+  ## 시나리오를 바꾸는 두 가지 방법
+
+  - 직접 고르기: `POST /_mock/scenario/<이름>`. 기본으로 되돌리려면 `DELETE /_mock/scenario`.
+  - 응답이 바꾸기: 응답 파일에 `"_mock": { "scenario": "<이름>" }` 을 넣으면 그 응답을 보낸 뒤 바뀝니다. `null` 이면 기본으로 돌아갑니다.
+
+  시나리오는 티켓마다 따로입니다. ATT-104 의 시나리오를 바꿔도 다른 티켓의 응답은 그대로입니다.
+  응답 헤더 `x-mock-scenario` 에 그 요청을 처리할 때의 시나리오가 나옵니다.

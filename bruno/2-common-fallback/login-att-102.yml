@@ -1,0 +1,43 @@
+info:
+  name: "로그인 (ATT-102): 티켓 파일, 401"
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/auth/login"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-102
+  body:
+    type: json
+    data: |-
+      {
+        "email": "user@example.com",
+        "password": "password"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("common에 있는 endpoint라도 ATT-102 폴더의 파일이 먼저다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("ATT-102/auth/login.POST.json");
+        });
+
+        test("그 파일에 적은 401과 본문이 온다", () => {
+          expect(res.getStatus()).to.equal(401);
+          expect(res.getBody().code).to.equal("INVALID_CREDENTIALS");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  common의 로그인 응답(200)을 ATT-102 작업에서만 401로 바꾼 경우입니다.
+
+  `mocks/ATT-102/auth/login.POST.json` 이 common의 같은 이름 파일보다 먼저 쓰입니다. 다른 티켓의 로그인은 그대로 200입니다.

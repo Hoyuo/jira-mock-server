@@ -1,0 +1,34 @@
+info:
+  name: "오늘 (ATT-104): 기본은 근무 중"
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/attendance/today"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-104
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("시나리오를 고르지 않았으니 티켓 폴더의 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("ATT-104/attendance/today.GET.json");
+          expect(res.getHeader("x-mock-scenario")).to.not.exist;
+        });
+
+        test("근무 중이다", () => {
+          expect(res.getBody().data.status).to.equal("WORKING");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  시나리오를 고르지 않은 상태라서 `mocks/ATT-104/attendance/today.GET.json` 이 응답합니다.

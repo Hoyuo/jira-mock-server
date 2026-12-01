@@ -1,0 +1,32 @@
+info:
+  name: "처음 상태로 (ATT-104 reset)"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/_mock/reset"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-104
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ATT-104 만 처음 상태로 돌린다", () => {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody()).to.deep.equal({ reset: true, ticket: "ATT-104" });
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  ATT-104 의 시나리오를 기본으로 되돌리고 `_sequence` 호출 횟수를 지웁니다. 이 폴더를 몇 번이고 처음부터 다시 돌릴 수 있게 맨 앞에 둡니다.
+
+  티켓 헤더가 있으면 그 티켓 것만 지우고, 헤더 없이 보내면 모든 티켓 것을 지웁니다.

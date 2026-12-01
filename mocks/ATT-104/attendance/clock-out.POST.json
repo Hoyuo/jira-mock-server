@@ -1,0 +1,6 @@
+{
+  "_mock": { "scenario": "clocked-out" },
+  "body": {
+    "clockedOutAt": "2026-12-01T18:00:00+09:00"
+  }
+}

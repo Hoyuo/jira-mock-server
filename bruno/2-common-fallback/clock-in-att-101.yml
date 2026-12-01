@@ -1,0 +1,36 @@
+info:
+  name: "출근 (ATT-101): common 파일"
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/attendance/clock-in"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-101
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ATT-101 폴더에 이 endpoint의 파일이 없어서 common 파일이 응답한다", () => {
+          expect(res.getHeader("x-mock-file")).to.equal("common/attendance/clock-in.POST.json");
+        });
+
+        test("common 파일의 본문이 온다", () => {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().data.clockedInAt).to.equal("2026-12-01T09:00:00+09:00");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  ATT-101 폴더에는 퇴근(`clock-out`) 파일만 있고 출근(`clock-in`) 파일은 없습니다.
+
+  티켓 폴더에는 그 작업에서 달라지는 endpoint만 두면 되고, 나머지는 `mocks/common/attendance/clock-in.POST.json` 처럼 common 파일이 응답합니다.

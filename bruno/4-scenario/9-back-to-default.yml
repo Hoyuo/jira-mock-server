@@ -1,0 +1,31 @@
+info:
+  name: "기본으로 되돌리기"
+  type: http
+  seq: 9
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/_mock/scenario"
+  headers:
+    - name: X-Jira-Ticket
+      value: ATT-104
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("ATT-104 의 시나리오가 기본(null)으로 돌아간다", () => {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody()).to.deep.equal({ ticket: "ATT-104", scenario: null });
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true
+
+docs: |-
+  시나리오를 해제합니다. 이제 ATT-104 는 티켓 폴더와 common 만 봅니다.
+  "오늘 (ATT-104): 기본은 근무 중" 요청을 다시 보내면 근무 중으로 돌아온 것을 볼 수 있습니다.
