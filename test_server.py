@@ -1,14 +1,46 @@
 """목 서버 테스트. 실행: python3 -m unittest -v"""
 import http.client
+import io
 import json
 import os
+import re
+import select
 import shutil
+import signal
+import socket
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
+from unittest import mock
 
 from server import create_server
 
+SERVER_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.py")
+
+
+def raw_request(method, path, headers=None, body=b"", close=False):
+    """요청 하나를 바이트로 만든다. headers 와 body 를 그대로 쓰므로 틀린 Content-Length 나 chunked 본문도 만들 수 있다.
+    body 가 있고 headers 에 Content-Length 도 Transfer-Encoding 도 없으면 Content-Length 를 붙인다."""
+    headers = dict(headers or {})
+    lines = [f"{method} {path} HTTP/1.1", "Host: 127.0.0.1"] + [f"{k}: {v}" for k, v in headers.items()]
+    if body and not any(k.lower() in ("content-length", "transfer-encoding") for k in headers):
+        lines.append(f"Content-Length: {len(body)}")
+    if close:
+        lines.append("Connection: close")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body
+
+
+class _Replay(io.BytesIO):
+    """받아 둔 바이트에서 응답을 차례로 읽게 한다. HTTPResponse 가 다 읽고 닫아도 다음 응답을 읽을 수 있게 close 를 무시한다."""
+
+    def close(self):
+        pass
+
+    def makefile(self, *args, **kwargs):
+        return self
 
 class MockServerTest(unittest.TestCase):
     @classmethod
@@ -48,7 +80,7 @@ class MockServerTest(unittest.TestCase):
         with open(path, mode, **({} if mode == "wb" else {"encoding": "utf-8"})) as f:
             f.write(value if isinstance(value, (str, bytes)) else json.dumps(value, ensure_ascii=False))
 
-    def call(self, method, url, ticket=None, body=None, content_type="application/json", headers=None):
+    def call(self, method, url, ticket=None, body=None, content_type="application/json", headers=None, port=None):
         h = dict(headers or {})
         if ticket:
             h["X-Jira-Ticket"] = ticket
@@ -56,7 +88,7 @@ class MockServerTest(unittest.TestCase):
         if body is not None:
             data = (body if isinstance(body, str) else json.dumps(body)).encode("utf-8")
             h["Content-Type"] = content_type
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=10)
         conn.request(method, url, body=data, headers=h)
         res = conn.getresponse()
         raw = res.read()
@@ -66,6 +98,52 @@ class MockServerTest(unittest.TestCase):
         except ValueError:
             parsed = raw
         return res.status, {k.lower(): v for k, v in res.getheaders()}, parsed, raw
+
+    def exchange(self, data, timeout=5):
+        """data 를 연결 하나로 그대로 보내고, 서버가 연결을 닫을 때까지 받은 응답을 차례로 돌려준다.
+        응답마다 (상태 코드, 헤더 dict(이름은 소문자), 파싱한 본문). 같은 연결에 요청을 여러 개 이어 보내는 테스트에 쓴다.
+        서버가 닫아야 끝나므로 마지막 요청은 close=True 로 만든다. timeout 안에 닫지 않으면 socket.timeout 으로 실패한다."""
+        received = b""
+        with socket.create_connection(("127.0.0.1", self.port), timeout=timeout) as s:
+            s.sendall(data)
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                received += chunk
+        stream, out = _Replay(received), []
+        while stream.tell() < len(received):
+            res = http.client.HTTPResponse(stream)
+            res.begin()
+            raw = res.read()
+            try:
+                parsed = json.loads(raw) if raw else None
+            except ValueError:
+                parsed = raw
+            out.append((res.status, {k.lower(): v for k, v in res.getheaders()}, parsed))
+        return out
+
+    def spawn(self, stdout, port):
+        """server.py 를 별도 프로세스로 띄운다. 표준 출력은 stdout, 표준 오류는 임시 파일로 받는다.
+        SIGINT 로 끝낼 수 있게 띄운다(이 테스트 프로세스가 SIGINT 를 무시하는 채로 시작했어도)."""
+        env = dict(os.environ, PORT=str(port), MOCKS_DIR=self.mocks_dir)
+        env.pop("TICKET_HEADER", None)
+        err = tempfile.TemporaryFile()
+        self.addCleanup(err.close)
+        old = signal.signal(signal.SIGINT, signal.default_int_handler)  # 잡는 핸들러는 exec 할 때 기본으로 돌아간다
+        try:
+            proc = subprocess.Popen([sys.executable, SERVER_PY], stdout=stdout, stderr=err, env=env)
+        finally:
+            signal.signal(signal.SIGINT, old)
+        self.addCleanup(lambda: proc.poll() is None and (proc.kill(), proc.wait()))
+        return proc, err
+
+    def stop(self, proc, err):
+        """SIGINT 로 끝내고 (종료 코드, 표준 오류 내용)을 돌려준다."""
+        proc.send_signal(signal.SIGINT)
+        code = proc.wait(timeout=10)
+        err.seek(0)
+        return code, err.read().decode("utf-8", errors="replace")
 
     # ---- 기본 ----
 
@@ -356,9 +434,11 @@ class MockServerTest(unittest.TestCase):
 
     def test_mock_scenario_이름이_틀리면_500이고_시나리오는_그대로(self):
         self.write("ATT-26/bad.GET.json", {"_mock": {"scenario": "띄어 쓴 이름"}, "body": {}})
-        status, _, body, _ = self.call("GET", "/bad", "ATT-26")
-        self.assertEqual(status, 500)
-        self.assertIn("_mock.scenario", body["mockError"])
+        self.write("ATT-26/newline.GET.json", {"_mock": {"scenario": "s\n"}, "body": {}})
+        for path in ("/bad", "/newline"):  # 끝의 줄바꿈이 헤더로 나가면 응답이 깨진다
+            status, _, body, _ = self.call("GET", path, "ATT-26")
+            self.assertEqual(status, 500, path)
+            self.assertIn("_mock.scenario", body["mockError"])
         self.assertIsNone(self.call("GET", "/_mock/scenario", "ATT-26")[2]["scenario"])
 
     def test_시나리오의_envelope가_티켓_envelope보다_먼저(self):
@@ -417,6 +497,236 @@ class MockServerTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(raw, b"")
         self.assertEqual(headers["x-mock-file"], "common/me.GET.json")
+
+    # ---- 연결 재사용: 본문은 어느 분기로 가든 먼저 읽는다 ----
+
+    def test_본문이_있는_요청이_어느_분기로_끝나도_같은_연결의_다음_요청은_정상(self):
+        body = b'{"operationName": "Me", "pad": "' + b"x" * 64 + b'"}'
+        cases = [
+            ("reset", raw_request("POST", "/_mock/reset", {"X-Jira-Ticket": "ATT-40"}, body), 200),
+            ("routes", raw_request("POST", "/_mock/routes", None, body), 200),
+            ("scenario 404", raw_request("POST", "/_mock/scenario/none", {"X-Jira-Ticket": "ATT-40"}, body), 404),
+            ("OPTIONS", raw_request("OPTIONS", "/me", None, body), 204),
+            ("티켓 형식 400", raw_request("POST", "/me", {"X-Jira-Ticket": "../etc"}, body), 400),
+            ("경로 검사 400", raw_request("POST", "/../secret", None, body), 400),
+            ("응답 파일", raw_request("POST", "/graphql", None, body), 200),
+        ]
+        for name, first, status in cases:
+            with self.subTest(name):
+                res = self.exchange(first + raw_request("GET", "/me", close=True))
+                self.assertEqual([r[0] for r in res], [status, 200])
+                self.assertEqual(res[1][2], {"code": "OK", "data": {"name": "common-me"}})
+
+    def test_chunked_본문은_확장과_트레일러까지_읽음(self):
+        body = b'{"operationName": "Me"}'
+        chunked = (b"5;ext=1\r\n" + body[:5] + b"\r\n" + b"%x\r\n" % len(body[5:]) + body[5:] + b"\r\n"
+                   + b"0\r\nX-Checksum: abc\r\n\r\n")
+        res = self.exchange(raw_request("POST", "/graphql", {"Transfer-Encoding": "chunked"}, chunked)
+                            + raw_request("GET", "/me", close=True))
+        self.assertEqual([r[0] for r in res], [200, 200])
+        self.assertEqual(res[0][2]["data"], {"me": {"id": 1}})
+        self.assertEqual(res[1][2]["data"], {"name": "common-me"})
+
+    def test_본문이_어디서_끝나는지_모르면_JSON_400을_주고_연결을_닫음(self):
+        # 서버가 읽지 않은 바이트를 남긴 채 닫으면 RST 로 400 을 못 받을 수 있어서, 서버가 읽는 데까지만 보낸다.
+        te = {"Transfer-Encoding": "chunked"}
+        cases = {
+            "Content-Length 가 숫자가 아님": raw_request("POST", "/login", {"Content-Length": "abc"}),
+            "Content-Length 가 음수": raw_request("POST", "/login", {"Content-Length": "-5"}),
+            "Content-Length 가 둘이고 값이 다름": raw_request("POST", "/login", {"Content-Length": "3", "content-length": "5"}),
+            "Content-Length 가 너무 큼": raw_request("POST", "/login", {"Content-Length": "9" * 30}),
+            "chunk 크기가 16진수가 아님": raw_request("POST", "/login", te, b"zz\r\n"),
+            "chunk 크기가 음수": raw_request("POST", "/login", te, b"-1\r\n"),
+            "chunk 데이터가 크기보다 김": raw_request("POST", "/login", te, b"3\r\nabcX\r\n"),
+            "chunked 가 마지막 코딩이 아님": raw_request("POST", "/login", {"Transfer-Encoding": "chunked, gzip"}),
+        }
+        for name, data in cases.items():
+            with self.subTest(name):
+                res = self.exchange(data)  # Connection: close 없이 보낸다. 서버가 닫아야 끝난다
+                self.assertEqual(len(res), 1)
+                status, headers, body = res[0]
+                self.assertEqual(status, 400)
+                self.assertEqual(headers["connection"], "close")
+                self.assertEqual(headers["access-control-allow-origin"], "*")
+                self.assertIsInstance(body["mockError"], str)
+
+    # ---- CORS ----
+
+    def test_preflight는_요청한_헤더_이름을_그대로_허용(self):
+        status, headers, _, _ = self.call("OPTIONS", "/me", headers={
+            "Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Authorization, X-Jira-Ticket, content-type"})
+        self.assertEqual(status, 204)
+        self.assertEqual(headers["access-control-allow-headers"], "authorization, x-jira-ticket, content-type")
+        self.assertEqual(headers["access-control-allow-origin"], "*")
+        self.assertIn("POST", headers["access-control-allow-methods"].split(", "))
+        self.assertEqual(self.call("OPTIONS", "/me")[1]["access-control-allow-headers"], "*", "요청한 헤더가 없으면 *")
+
+    def test_preflight는_헤더_이름_모양이_아닌_값을_돌려주지_않음(self):
+        # 헤더 줄 이어쓰기(obs-fold)로 값에 줄바꿈을 넣어도 응답 헤더가 늘어나지 않는다
+        data = (b"OPTIONS /me HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"Access-Control-Request-Headers: x-a, bad name\r\n x-injected: 1, x-b\r\nConnection: close\r\n\r\n")
+        (status, headers, _), = self.exchange(data)
+        self.assertEqual(status, 204)
+        self.assertEqual(headers["access-control-allow-headers"], "x-a, x-b")
+        self.assertNotIn("x-injected", headers)
+
+    def test_mock_headers로_준_헤더도_브라우저에_노출(self):
+        self.write("ATT-41/me.GET.json", {"_mock": {"headers": {"X-Request-Id": "r-1", "x-total-count": "3"}}, "body": {}})
+        _, headers, _, _ = self.call("GET", "/me", "ATT-41")
+        self.assertEqual(headers["access-control-expose-headers"],
+                         "x-mock-file, x-mock-scope, x-mock-scenario, x-request-id, x-total-count")
+        self.assertEqual(headers["x-request-id"], "r-1")
+        self.assertEqual(self.call("GET", "/nope")[1]["access-control-expose-headers"],
+                         "x-mock-file, x-mock-scope, x-mock-scenario")
+
+    # ---- 표준 출력이 닫혀도 응답한다 ----
+
+    def assert_serves(self, port):
+        status, headers, body, _ = self.call("GET", "/nope", port=port)  # 로그를 남기는 요청
+        self.assertEqual((status, body, headers["x-mock-file"]), (200, {}, "none"))
+        self.assertEqual(self.call("GET", "/me", "ATT-4", port=port)[0], 500)  # 예외 처리의 로그도 지난다
+        self.assertEqual(self.call("POST", "/_mock/reset", body={"x": 1}, port=port)[2], {"reset": True, "ticket": None})
+        self.assertEqual(self.call("GET", "/me", port=port)[2], {"code": "OK", "data": {"name": "common-me"}})
+
+    def test_첫_줄만_읽고_표준_출력_파이프를_닫아도_응답(self):
+        proc, err = self.spawn(subprocess.PIPE, 0)
+        self.assertTrue(select.select([proc.stdout], [], [], 10)[0], "10초 안에 기동 출력이 없다")
+        first = proc.stdout.readline().decode("utf-8")
+        m = re.match(r"^mock-server: http://localhost:(\d+)$", first.strip())
+        self.assertIsNotNone(m, first)
+        proc.stdout.close()  # 남은 기동 출력도 읽지 않고 닫는다. 이제 서버의 출력은 끊긴 파이프로 간다
+        self.assert_serves(int(m.group(1)))
+        self.assertEqual(self.stop(proc, err), (0, ""), "끊긴 파이프 때문에 종료 코드나 표준 오류가 달라지지 않는다")
+
+    def test_표준_출력이_처음부터_닫힌_파이프여도_뜸(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        r, w = os.pipe()
+        os.close(r)
+        try:
+            proc, err = self.spawn(w, port)
+        finally:
+            os.close(w)
+        deadline = time.time() + 10
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                break
+            except OSError:
+                self.assertIsNone(proc.poll(), "서버가 기동 출력에서 죽었다")
+                self.assertLess(time.time(), deadline, "서버가 뜨지 않았다")
+                time.sleep(0.05)
+        self.assert_serves(port)
+        self.assertEqual(self.stop(proc, err), (0, ""))
+
+    def test_표준_출력이_닫힌_파일이어도_응답(self):
+        closed = io.StringIO()
+        closed.close()
+        httpd, _ = create_server(port=0, mocks_dir=self.mocks_dir, quiet=False, host="127.0.0.1")
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            with mock.patch("sys.stdout", closed):
+                self.assert_serves(httpd.server_address[1])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+
+SCRIPT_REL = os.path.join("tool", "mock-server", "scripts", "flutter-e2e.sh")
+
+# 가짜 flutter. 받은 인자를 한 줄에 하나씩 남기고, STUB_GET 이 있으면 그 경로를 MOCK_BASE_URL 로 요청한다.
+# http.client 는 프록시 환경 변수를 보지 않으므로 이 요청은 프록시와 상관없이 서버에 바로 간다.
+FAKE_FLUTTER = """#!/bin/sh
+printf '%s\\n' "$@" > "$STUB_ARGS"
+if [ -n "${STUB_GET:-}" ]; then
+  for a in "$@"; do
+    case "$a" in --dart-define=MOCK_BASE_URL=*) base="${a#--dart-define=MOCK_BASE_URL=}";; esac
+  done
+  "$STUB_PYTHON" - "$base" "$STUB_GET" <<'EOF' || exit 9
+import http.client, sys, urllib.parse
+u = urllib.parse.urlsplit(sys.argv[1])
+c = http.client.HTTPConnection(u.hostname, u.port, timeout=5)
+c.request("GET", sys.argv[2])
+c.getresponse().read()
+EOF
+fi
+exit 0
+"""
+
+
+class FlutterE2EScriptTest(unittest.TestCase):
+    """scripts/flutter-e2e.sh 를 앱 저장소처럼 꾸민 임시 폴더에서 가짜 flutter 로 돌린다."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="flutter-e2e-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.app = os.path.join(self.tmp, "my app")  # 공백이 든 앱 경로
+        os.makedirs(os.path.join(self.app, "e2e", "mocks", "common"))
+        os.makedirs(os.path.join(self.app, "tool"))
+        with open(os.path.join(self.app, "pubspec.yaml"), "w", encoding="utf-8") as f:
+            f.write("name: app\n")
+        # 서브모듈 자리. 스크립트는 심볼릭 링크를 따라가 server.py 를 찾는다.
+        os.symlink(os.path.dirname(SERVER_PY), os.path.join(self.app, "tool", "mock-server"))
+        self.flutter = os.path.join(self.tmp, "fake-flutter")
+        with open(self.flutter, "w", encoding="utf-8") as f:
+            f.write(FAKE_FLUTTER)
+        os.chmod(self.flutter, 0o755)
+        self.args_file = os.path.join(self.tmp, "args.txt")
+        self.log_out = os.path.join(self.tmp, "mock-server.log")
+
+    def run_script(self, *args, **extra_env):
+        env = {k: v for k, v in os.environ.items()
+               if k.lower() not in ("no_proxy", "http_proxy", "https_proxy", "all_proxy", "cdpath")}
+        for k in ("TICKET_HEADER", "E2E_STRICT_LOG", "MOCKS_DIR", "DEVICE", "PORT"):
+            env.pop(k, None)  # 이 셸에 export 된 값이 결과를 바꾸지 않게
+        env.update(PLATFORM="macos", FLUTTER=self.flutter, PYTHON=sys.executable, STUB_PYTHON=sys.executable,
+                   STUB_ARGS=self.args_file, E2E_LOG_OUT=self.log_out, CURL_HOME=self.tmp)
+        env.update(extra_env)
+        # 상대 경로로 부른다. CDPATH 는 상대 경로 cd 에만 쓰인다.
+        proc = subprocess.Popen(["/bin/bash", SCRIPT_REL] + list(args), cwd=self.app, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            out, err = proc.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            self.fail("스크립트가 60초 안에 끝나지 않았다")
+        return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+    def recorded_args(self):
+        with open(self.args_file, encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    def test_프록시_curlrc_CDPATH가_있어도_자기_서버에_바로_붙음(self):
+        dead = "http://127.0.0.1:9"
+        with open(os.path.join(self.tmp, ".curlrc"), "w", encoding="utf-8") as f:
+            # --noproxy 로는 막지 못하는 설정도 둔다. -q 가 ~/.curlrc 를 아예 읽지 않아야 통과한다.
+            f.write(f'proxy = {dead}\nconnect-to = "::127.0.0.1:9"\n')
+        os.makedirs(os.path.join(self.tmp, "elsewhere"))
+        code, out, err = self.run_script(
+            "integration_test/att_104", "--plain-name", "퇴근 a",
+            http_proxy=dead, ALL_PROXY=dead, all_proxy=dead,
+            CDPATH=".:" + os.path.join(self.tmp, "elsewhere"))
+        self.assertEqual(code, 0, err)
+        args = self.recorded_args()
+        self.assertEqual(args[0:2], ["test", "integration_test/att_104"])
+        m = re.match(r"^--dart-define=MOCK_BASE_URL=http://127\.0\.0\.1:(\d+)$", args[2])
+        self.assertIsNotNone(m, args)
+        self.assertNotEqual(m.group(1), "3000")
+        self.assertEqual(args[3:], ["--plain-name", "퇴근 a"])
+        with self.assertRaises(OSError, msg="끝난 뒤에는 서버가 내려가 있다"):
+            socket.create_connection(("127.0.0.1", int(m.group(1))), timeout=1).close()
+        self.assertTrue(os.path.exists(self.log_out))
+
+    def test_엄격_모드면_목_없는_요청이_로그에_있을_때_3(self):
+        code, _, err = self.run_script(STUB_GET="/nope")
+        self.assertEqual(code, 0, err)
+        self.assertIn("-> (없음, {})", err)
+        code, _, err = self.run_script(STUB_GET="/nope", E2E_STRICT_LOG="1")
+        self.assertEqual(code, 3, err)
+        self.assertEqual(self.recorded_args()[1], "integration_test")
 
 
 if __name__ == "__main__":

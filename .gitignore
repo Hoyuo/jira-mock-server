@@ -5,3 +5,13 @@ __pycache__/
 .DS_Store
 bruno/.env
 node_modules/
+
+# packages/* 에서 pub get·test 를 돌리면 생기는 것. 서브모듈로 쓰는 앱 저장소가 더러워지지 않게 한다.
+packages/*/.dart_tool/
+packages/*/build/
+packages/*/pubspec.lock
+packages/*/.flutter-plugins
+packages/*/.flutter-plugins-dependencies
+packages/*/.packages
+# dart run 이 부르는 실행 파일 폴더. 전역 gitignore 의 bin/ 에 걸려 빠지지 않게 되살린다.
+!packages/*/bin/

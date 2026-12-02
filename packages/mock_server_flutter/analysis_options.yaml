@@ -1,0 +1,19 @@
+# include: package:flutter_lints 를 쓰지 않는다. 앱 저장소의 flutter analyze 가 서브모듈 안의
+# 이 파일도 읽는데, 앱에 flutter_lints 가 없으면 include_file_not_found 경고가 난다.
+# 규칙은 analyzer 에 들어 있는 것만 이름으로 켠다.
+analyzer:
+  exclude:
+    - build/**
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+
+linter:
+  rules:
+    - always_declare_return_types
+    - avoid_print
+    - prefer_const_constructors
+    - prefer_final_locals
+    - prefer_single_quotes
+    - unawaited_futures

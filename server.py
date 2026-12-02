@@ -41,17 +41,54 @@ MIME = {
     ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
     ".zip": "application/zip", ".mp4": "video/mp4",
 }
+DIAG_HEADERS = ["x-mock-file", "x-mock-scope", "x-mock-scenario"]
 CORS = {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": ", ".join(METHODS) + ", OPTIONS",
     "access-control-allow-headers": "*",
-    "access-control-expose-headers": "x-mock-file, x-mock-scope, x-mock-scenario",
+    "access-control-expose-headers": ", ".join(DIAG_HEADERS),
 }
+TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")  # HTTP 헤더 이름에 쓸 수 있는 글자(RFC 9110 token)
+HEX_RE = re.compile(rb"^[0-9A-Fa-f]+$")
+DIGITS_RE = re.compile(r"^[0-9]+$")
+LINE_MAX = 65536
 _MISSING = object()
 
 
 class MockError(Exception):
     pass
+
+
+class BodyError(MockError):
+    """요청 본문이 어디서 끝나는지 알 수 없다. 400 을 주고 연결을 닫는다."""
+
+
+def say(msg):
+    """표준 출력에 한 줄 쓴다. 기동 출력과 요청 로그가 같이 쓴다.
+    표준 출력이 닫혔어도(읽는 쪽이 먼저 끝난 파이프, 닫힌 파일) 예외를 내지 않는다. 로그 때문에 요청 처리가 멈추면 안 된다.
+    끊긴 파이프면 그 뒤의 출력은 /dev/null 로 보낸다. 버퍼에 남은 줄 때문에 종료할 때 오류가 나지 않게 하려는 것이다."""
+    try:
+        print(msg, flush=True)
+    except BrokenPipeError:
+        try:
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, sys.stdout.fileno())
+            os.close(null)
+        except (OSError, ValueError, AttributeError):
+            pass
+    except (OSError, ValueError):
+        pass
+
+
+def header_names(value):
+    """쉼표로 나열한 헤더 이름 목록에서 이름 모양인 것만 소문자로, 처음 나온 순서대로 중복 없이 고른다.
+    요청에서 온 값을 응답 헤더로 돌려줄 때 쓴다. 줄바꿈 같은 글자가 응답 헤더에 들어가지 않는다."""
+    out = []
+    for name in str(value).split(","):
+        name = name.strip().lower()
+        if TOKEN_RE.match(name) and name not in out:
+            out.append(name)
+    return out
 
 
 def load_config(port=None, mocks_dir=None, ticket_header=None, quiet=False):
@@ -211,7 +248,7 @@ def list_scenarios(mocks_dir, ticket):
         names = os.listdir(d)
     except OSError:
         return []
-    return sorted(n for n in names if SCENARIO_RE.match(n) and os.path.isdir(os.path.join(d, n)))
+    return sorted(n for n in names if SCENARIO_RE.fullmatch(n) and os.path.isdir(os.path.join(d, n)))
 
 
 def scopes_of(ticket, scenario):
@@ -313,7 +350,7 @@ def make_handler(config):
 
     def log(msg):
         if not config["quiet"]:
-            print(msg, flush=True)
+            say(msg)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -342,20 +379,52 @@ def make_handler(config):
             if self.command != "HEAD":
                 self.wfile.write(payload)
 
+        def _line(self):
+            line = self.rfile.readline(LINE_MAX + 1)
+            if not line.endswith(b"\n"):
+                raise BodyError("chunked 본문이 끝나기 전에 연결이 닫혔거나 줄이 너무 김")
+            return line
+
+        def _read(self, n):
+            try:
+                data = self.rfile.read(n)
+            except (OverflowError, MemoryError):
+                raise BodyError(f"본문이 너무 큼: {n}바이트")
+            if len(data) < n:
+                raise BodyError(f"본문이 선언한 길이({n}바이트)보다 짧은 채로 연결이 닫힘")
+            return data
+
         def _read_body(self):
-            if "chunked" in (self.headers.get("transfer-encoding") or "").lower():
+            """요청 본문을 끝까지 읽는다. 본문이 어디서 끝나는지 알 수 없으면 BodyError.
+            같은 연결의 다음 요청이 남은 본문과 섞이지 않도록, 응답을 정하기 전에 꼭 한 번 부른다."""
+            codings = [c.strip().lower() for c in (self.headers.get("transfer-encoding") or "").split(",") if c.strip()]
+            if codings:
+                if codings[-1] != "chunked":
+                    raise BodyError(f"Transfer-Encoding 의 마지막이 chunked 가 아님: {', '.join(codings)[:60]!r}")
                 chunks = []
                 while True:
-                    size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
-                    if size == 0:
-                        self.rfile.readline()
+                    size = self._line().split(b";")[0].strip()
+                    if not HEX_RE.match(size):
+                        raise BodyError(f"chunk 크기가 16진수가 아님: {size[:20].decode('latin-1')!r}")
+                    n = int(size, 16)
+                    if n == 0:
                         break
-                    chunks.append(self.rfile.read(size))
-                    self.rfile.readline()
+                    chunks.append(self._read(n))
+                    if self._line() not in (b"\r\n", b"\n"):
+                        raise BodyError("chunk 데이터가 선언한 크기에서 끝나지 않음")
+                while self._line() not in (b"\r\n", b"\n"):  # 트레일러는 빈 줄까지 읽고 버린다
+                    pass
                 data = b"".join(chunks)
             else:
-                n = int(self.headers.get("content-length") or 0)
-                data = self.rfile.read(n) if n > 0 else b""
+                lengths = {v.strip() for v in self.headers.get_all("content-length") or []}
+                if len(lengths) > 1:
+                    raise BodyError(f"Content-Length 가 여러 개이고 값이 다름: {', '.join(sorted(lengths))[:60]!r}")
+                n = lengths.pop() if lengths else "0"
+                if not DIGITS_RE.match(n):
+                    raise BodyError(f"Content-Length 가 0 이상의 정수가 아님: {n[:20]!r}")
+                if len(n) > 18:
+                    raise BodyError(f"본문이 너무 큼: Content-Length {n[:20]}…")
+                data = self._read(int(n)) if int(n) > 0 else b""
             return data.decode("utf-8", errors="replace")
 
         def _scenario(self, method, ticket, name):
@@ -388,8 +457,20 @@ def make_handler(config):
             raw_ticket = (self.headers.get(config["ticket_header"]) or "").strip()
             ticket = raw_ticket.upper()
 
+            # 본문은 어느 분기로 가든 맨 먼저 한 번 읽는다. 읽지 않고 응답하면 남은 본문이 같은 연결의 다음 요청을 깨뜨린다.
+            try:
+                raw_body = self._read_body()
+            except BodyError as e:
+                log(f"400 {method} {pathname}: {e}")
+                self.close_connection = True
+                return self._send(400, {**CORS, "connection": "close"}, {"mockError": str(e)})
+
             if method == "OPTIONS":
-                return self._send(204, CORS)
+                # CORS preflight. 브라우저가 보내겠다고 한 요청 헤더를 그대로 허용한다.
+                # allow-headers 의 "*" 는 Authorization 을 포함하지 않아서(Fetch 표준) 이름을 돌려준다.
+                asked = header_names(self.headers.get("access-control-request-headers") or "")
+                allow = ", ".join(asked) if asked else CORS["access-control-allow-headers"]
+                return self._send(204, {**CORS, "access-control-allow-headers": allow})
 
             if ticket and not TICKET_RE.match(ticket):
                 log(f"400 {method} {pathname} ticket={raw_ticket} (형식 오류)")
@@ -430,7 +511,6 @@ def make_handler(config):
                 return self._send(400, CORS, {"mockError": str(e)})
 
             try:
-                raw_body = self._read_body()
                 req = {
                     "params": {},
                     "query": dict(parse_qsl(url.query, keep_blank_values=True)),
@@ -468,7 +548,7 @@ def make_handler(config):
                 headers = {**CORS, "x-mock-file": rel, "x-mock-scope": scope, **scenario_header}
                 switch_to = meta.get("scenario", _MISSING)  # 이 응답을 보낸 뒤 고를 시나리오. null 이면 기본으로
                 if switch_to is not _MISSING and switch_to is not None and not (
-                        isinstance(switch_to, str) and SCENARIO_RE.match(switch_to)):
+                        isinstance(switch_to, str) and SCENARIO_RE.fullmatch(switch_to)):
                     raise MockError(f"_mock.scenario 는 영문·숫자·-·_ 로 된 이름이나 null 이어야 함: {switch_to!r}")
 
                 if meta.get("file"):
@@ -501,7 +581,10 @@ def make_handler(config):
                     missing = switch_to and switch_to not in list_scenarios(mocks_dir, ticket)
                     log(f"scenario: {ticket} -> {switch_to or '(기본)'} ({rel})"
                         + (f" 경고: {ticket}/{SCENARIOS_DIR}/{switch_to} 폴더가 없어 응답은 그대로" if missing else ""))
-                headers.update(meta.get("headers") or {})
+                extra = dict(meta.get("headers") or {})
+                # _mock.headers 로 준 헤더도 브라우저 JS 가 읽을 수 있게 노출 목록에 더한다. _mock.headers 에 노출 목록을 직접 쓰면 그 값이 이긴다.
+                headers["access-control-expose-headers"] = ", ".join(header_names(", ".join(DIAG_HEADERS + [str(k) for k in extra])))
+                headers.update(extra)
                 if status == 204:
                     body = _MISSING
                 return self._send(status, headers, body)
@@ -524,10 +607,11 @@ def create_server(port=None, mocks_dir=None, ticket_header=None, quiet=False, ho
 def main():
     httpd, config = create_server()
     port = httpd.server_address[1]
-    print(f"mock-server: http://localhost:{port}")
-    print(f"  mocks: {config['mocks_dir']}")
-    print(f"  ticket header: {config['ticket_header']}")
-    print(f"  routes: http://localhost:{port}/_mock/routes", flush=True)
+    # 첫 줄의 모양은 그대로 둔다. PORT=0 으로 띄운 쪽이 이 줄에서 포트를 읽고 파이프를 닫을 수 있다.
+    say(f"mock-server: http://localhost:{port}\n"
+        f"  mocks: {config['mocks_dir']}\n"
+        f"  ticket header: {config['ticket_header']}\n"
+        f"  routes: http://localhost:{port}/_mock/routes")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

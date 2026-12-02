@@ -1,0 +1,6 @@
+# 서브모듈 안에서 pub get·test 를 돌려도 앱 저장소의 서브모듈이 더러워지지 않게
+.dart_tool/
+build/
+pubspec.lock
+.flutter-plugins
+.flutter-plugins-dependencies
