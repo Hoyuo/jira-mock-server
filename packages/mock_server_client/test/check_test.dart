@@ -38,7 +38,8 @@ void main() {
   write('e2e/mocks/ATT-104/attendance/clock-out.post.json', '[]');
   write('e2e/mocks/ATT-104/_scenarios/clocked-out/attendance/today.GET.json',
       '{}');
-  write('e2e/mocks/ATT-104/_scenarios/server-error/_envelope.json', '{}');
+  write('e2e/mocks/ATT-104/_scenarios/server-error/_envelope.json',
+      '{"error": "{{body}}"}');
   write('e2e/mocks/ATT-104/_scenarios/server-error/attendance/today.GET.json',
       '{"_mock": {"status": 500}}');
   write('e2e/mocks/ATT-200/files/report.pdf', 'not json');
@@ -146,7 +147,7 @@ h(String v) => mock.scenario('\$v');
         message('e2e/mocks/ATT-104/_scenarios/bad.name', '영문·숫자·-·_'));
   });
 
-  test('d) JSON 이 아니거나 BOM·UTF-8 오류가 있는 파일', () {
+  test('d) JSON 이 아니거나 UTF-8 이 아닌 파일. 맨 앞의 BOM 은 된다', () {
     goodApp();
     write('e2e/mocks/common/broken.GET.json', '{"a": 1,}');
     write('e2e/mocks/common/empty.GET.json', '');
@@ -155,10 +156,10 @@ h(String v) => mock.scenario('\$v');
     write('e2e/mocks/ATT-104/latin1.GET.json', [0x22, 0xE9, 0x22]);
     write('e2e/mocks/ATT-104/_scenarios/clocked-out/x/deep.GET.json', '{');
     final r = check();
-    expect(r.errors, hasLength(5));
+    expect(r.errors, hasLength(4));
     expect(r.errors, message('e2e/mocks/common/broken.GET.json', 'JSON 이 아님'));
     expect(r.errors, message('e2e/mocks/common/empty.GET.json', 'JSON 이 아님'));
-    expect(r.errors, message('e2e/mocks/ATT-104/bom.GET.json', 'BOM'));
+    expect(r.errors.where((e) => e.contains('bom.GET.json')), isEmpty);
     expect(
         r.errors, message('e2e/mocks/ATT-104/latin1.GET.json', 'UTF-8 이 아님'));
     expect(
@@ -207,6 +208,40 @@ h(String v) => mock.scenario('\$v');
         r.warnings,
         message('e2e/mocks/common/_scenarios/x/_envelope.json',
             'common 에는 시나리오가 없어'));
+  });
+
+  test('e) 대소문자만 다른 껍데기 이름은 오류(서버가 읽지 않는다)', () {
+    goodApp();
+    write('e2e/mocks/ATT-104/_Envelope.json', '{"e": "{{body}}"}');
+    final r = check();
+    expect(r.errors, hasLength(1));
+    expect(
+        r.errors,
+        message('e2e/mocks/ATT-104/_Envelope.json',
+            '껍데기 파일 이름은 _envelope.json 이다(대소문자까지). 서버가 이 파일을 읽지 않음'));
+  });
+
+  test('d) NaN, Infinity 는 JSON 이 아니다(서버와 같은 판정)', () {
+    goodApp();
+    write('e2e/mocks/ATT-104/nan.GET.json', '{"a": NaN}');
+    write('e2e/mocks/ATT-104/inf.GET.json', '[-Infinity]');
+    final r = check();
+    expect(r.errors, hasLength(2));
+    expect(r.errors, message('e2e/mocks/ATT-104/nan.GET.json', 'JSON 이 아님'));
+    expect(r.errors, message('e2e/mocks/ATT-104/inf.GET.json', 'JSON 이 아님'));
+  });
+
+  test('d) double 범위 밖의 실수(1e999)는 JSON 이 아니다. 아주 큰 정수는 된다(서버와 같은 판정)', () {
+    goodApp();
+    write('e2e/mocks/ATT-104/big.GET.json', '{"a": 1e999, "s": "1e999"}');
+    write('e2e/mocks/ATT-104/neg.GET.json', '[-1.5e400]');
+    write('e2e/mocks/ATT-104/int.GET.json', '[1${'0' * 400}]');
+    final r = check();
+    expect(
+        r.errors, message('e2e/mocks/ATT-104/big.GET.json', '범위 밖의 수 1e999'));
+    expect(r.errors,
+        message('e2e/mocks/ATT-104/neg.GET.json', '범위 밖의 수 -1.5e400'));
+    expect(r.errors.where((e) => e.contains('int.GET.json')), isEmpty);
   });
 
   test('e) 경고가 있는 파일도 JSON 검사는 한다', () {

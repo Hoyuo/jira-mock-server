@@ -33,8 +33,13 @@ usage() {
                   여러 단어면 공백으로 나눈다(예: "fvm flutter"). 경로에 공백이 있으면 안 된다.
   PYTHON          기본 python3.
   TICKET_HEADER   서버 티켓 헤더를 바꿀 때. 앱에도 --dart-define=MOCK_TICKET_HEADER 로 넘긴다.
-  E2E_STRICT_LOG  1 이면 서버 로그에 목 없이 {} 를 준 요청이 있을 때 종료 코드 3.
+  E2E_STRICT_LOG  1 이면 서버 로그에 목 파일이 없는 요청(200 {}, STRICT=1 이면 404)이 있을 때 종료 코드 3.
   E2E_LOG_OUT     서버 로그를 남길 곳. 기본 <앱>/build/mock-server.log.
+  SOCKET_TIMEOUT, MAX_BODY_BYTES, ADMIN_ORIGINS, STRICT
+                  서버 설정. 그대로 서버에 넘긴다(저장소 README 의 환경 변수 표).
+                  STRICT=1 이면 목 없는 요청이 200 {} 대신 404 오류가 된다.
+                  PORT 는 늘 0(빈 포트), MOCK_HOST 는 늘 0.0.0.0 으로 스크립트가 정한다.
+                  DEFAULT_TICKET 은 늘 비운다. 티켓은 테스트마다 헤더로 붙인다.
   CHROMEDRIVER    (웹) chromedriver 경로. 빼면 PATH 의 chromedriver. 빈 포트로 띄우고 끝나면 끈다.
   WEB_HEADLESS    (웹) 0 이면 브라우저 창을 띄운다. 기본 1(headless).
   CHROME_EXECUTABLE (웹) chromedriver 버전을 맞춰 볼 Chrome 실행 파일. 빼면 흔한 설치 위치에서 찾는다.
@@ -47,6 +52,9 @@ usage() {
   묶은 macOS 실행의 테스트 이름 앞에는 파일 경로(예: att_104/clock_out_test.dart)가 붙는다.
   웹의 실패 줄(Failure in method: ...)에는 붙지 않는다.
   만든 파일은 끝날 때 지운다. 남아 있으면 지워도 된다.
+
+테스트가 실패하면 서버가 만든 오류 응답 줄(응답 파일 오류 500, STRICT=1 의 404, 관리 endpoint 오류, 400·403·405·413 등)을
+끝에 몇 줄 보여 준다. 응답 파일이 정한 상태(5xx 포함)는 뺀다. 요약에 나온 줄은 빠진 목 경고에서 다시 찍지 않는다.
 
 종료 코드: flutter test(웹은 flutter drive)의 코드, 설정 오류는 2, 엄격 모드에서 빠진 목은 3.
 EOF
@@ -366,7 +374,10 @@ if [ -n "$AGGREGATE" ]; then
   {
     echo "// flutter-e2e.sh 가 만든 파일. 실행이 끝나면 지운다. 남아 있으면 지워도 된다. 커밋하지 않는다."
     echo "// 파일마다 main() 을 group 안에서 불러 setUp·tearDown 이 다른 파일로 새지 않게 한다."
+    echo "// 바인딩은 group 밖에서 먼저 만든다. 바인딩이 만들어질 때 거는 tearDownAll(결과 보고)이 첫 group 에 붙으면"
+    echo "// flutter drive(웹)는 첫 파일이 끝나자마자 결과를 받고 끝난다. 뒤 파일은 돌지 않거나 실패해도 통과로 보고된다."
     echo "import 'package:flutter_test/flutter_test.dart';"
+    echo "import 'package:integration_test/integration_test.dart';"
     echo
     i=0
     while IFS= read -r f; do
@@ -377,6 +388,7 @@ $TEST_FILES
 EOF
     echo
     echo "void main() {"
+    echo "  IntegrationTestWidgetsFlutterBinding.ensureInitialized();"
     i=0
     while IFS= read -r f; do
       i=$((i + 1))
@@ -407,7 +419,9 @@ fi
 
 # stdout 은 파일로 받는다. 파일이면 파이썬이 출력을 모아 두므로 PYTHONUNBUFFERED 로
 # 배너와 요청 로그가 바로 파일에 써지게 한다(배너를 기다리는 아래 루프, 빠진 목 검사가 이것에 기댄다).
-PORT=0 MOCKS_DIR="$MOCKS_DIR" PYTHONUNBUFFERED=1 "$PYTHON" "$SERVER_PY" >"$LOG" 2>&1 &
+# MOCK_HOST 는 직접 정한다. 셸에 export 된 값(127.0.0.1 등)이 있으면 Android 실기기·에뮬레이터가 붙지 못할 수 있다.
+# DEFAULT_TICKET 은 비운다. 헤더 없이 나간 요청(인터셉터를 빠뜨린 클라이언트)이 기본 티켓의 응답으로 가려지지 않게.
+PORT=0 MOCK_HOST=0.0.0.0 DEFAULT_TICKET='' MOCKS_DIR="$MOCKS_DIR" PYTHONUNBUFFERED=1 "$PYTHON" "$SERVER_PY" >"$LOG" 2>&1 &
 SERVER_PID=$!
 
 # 배너 첫 줄은 server.py 의 main() 이 찍는 "mock-server: http://localhost:<포트>".
@@ -418,7 +432,8 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 if [ -z "$PORT" ]; then
-  echo "flutter-e2e: 서버가 10초 안에 뜨지 않음. 서버 출력:" >&2
+  # 설정이 틀리거나 포트를 못 쓰면 서버는 표준 오류에 "server.py: <환경 변수>=<값>: <문제>" 한 줄을 남기고 끝난다.
+  echo "flutter-e2e: 서버가 뜨지 않음. 서버 출력:" >&2
   cat "$LOG" >&2
   exit 2
 fi
@@ -493,11 +508,38 @@ fi
 STATUS=$?
 set -e
 
+# 서버 로그는 줄마다 응답을 보내기 전에 파일에 써진다(server.py 의 say). 그래서 flutter 가 끝난 지금 읽어도 빠지는 줄이 없다.
+
+# 테스트가 실패하면 서버가 만든 오류 응답 줄을 몇 줄 보여 준다: 응답 파일 오류 500, STRICT=1 의 404, 관리 endpoint 오류
+# (시나리오 이름 오타 404 등), 400·403·405·413 등. 앱이 500 을 화면 문구로 바꿔 삼켜도 원인을 볼 수 있게.
+# 테스트가 통과하면 보이지 않는다. 응답 파일이 정한 상태(5xx 포함)의 줄은 뺀다. 그 줄의 꼴은
+# "<상태> <METHOD> <경로> ticket=<티켓>[ scenario=<이름>] -> <파일>" 이고(경로·티켓·시나리오에는 공백이 없다),
+# 서버가 만든 줄은 넷째 칸 뒤가 " -> <파일>" 이 아니다("ticket=<티켓>: <메시지>", "-> (없음, 404 STRICT)" 등).
+FROM_FILE='^[0-9]{3} [^ ]+ [^ ]+ ticket=[^ :]+( scenario=[^ :]+)? -> [^(]'
+SHOWN=""
+if [ "$STATUS" -ne 0 ]; then
+  errors="$(grep -E '^[45][0-9][0-9] ' "$LOG" 2>/dev/null | grep -vE "$FROM_FILE" || true)"
+  if [ -n "$errors" ]; then
+    n="$(printf '%s\n' "$errors" | grep -c .)"
+    SHOWN="$(printf '%s\n' "$errors" | tail -n 20)"
+    echo "flutter-e2e: 테스트가 실패함. 서버 로그의 오류 응답 ${n}줄 (전체: $E2E_LOG_OUT):" >&2
+    printf '%s\n' "$SHOWN" | sed 's/^/  /' >&2
+    if [ "$n" -gt 20 ]; then echo "  (앞의 $((n - 20))줄은 뺐다)" >&2; fi
+  fi
+fi
+
 # 두 번째 그물: Dio 를 거치지 않은 요청(이미지, 다른 HTTP 클라이언트)의 빠진 목.
-# 서버 _handle 이 목 파일이 없을 때 남기는 줄이다. 테스트의 allowMissing 은 여기서 모르므로
-# 기본은 경고만 하고, E2E_STRICT_LOG=1 일 때만 실패로 본다.
-if grep -F -- '-> (없음, {})' "$LOG" >&2; then
-  echo "flutter-e2e: 경고: 목 파일 없이 {} 를 받은 요청이 있음 (위 줄)" >&2
+# 서버가 목 파일이 없을 때 남기는 줄이다: "-> (없음, {})", STRICT=1 이면 "-> (없음, 404 STRICT)".
+# 테스트의 allowMissing 은 여기서 모르므로 기본은 경고만 하고, E2E_STRICT_LOG=1 일 때만 실패로 본다.
+# 위 실패 요약에 이미 찍은 줄(STRICT=1 의 404)은 다시 찍지 않는다.
+missing="$(grep -F -- '-> (없음, ' "$LOG" 2>/dev/null || true)"
+if [ -n "$missing" ]; then
+  if [ -n "$SHOWN" ]; then
+    printf '%s\n' "$missing" | grep -vxF -f <(printf '%s\n' "$SHOWN") >&2 || true
+  else
+    printf '%s\n' "$missing" >&2
+  fi
+  echo "flutter-e2e: 경고: 목 파일이 없는 요청이 있음 (위 줄. 서버는 200 {} 를, STRICT=1 이면 404 오류를 준다)" >&2
   if [ "${E2E_STRICT_LOG:-0}" = 1 ] && [ "$STATUS" -eq 0 ]; then STATUS=3; fi
 fi
 exit "$STATUS"

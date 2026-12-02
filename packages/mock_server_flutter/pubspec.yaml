@@ -1,6 +1,6 @@
 name: mock_server_flutter
 description: jira-mock-server 를 Flutter integration_test 에서 쓰는 접착 코드 (Dio 인터셉터, e2eTest)
-version: 0.2.0
+version: 0.3.0
 publish_to: none
 
 environment:

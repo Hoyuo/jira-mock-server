@@ -27,6 +27,29 @@ final RegExp serverScenarioPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]*$');
 final RegExp serverRouteFilePattern =
     RegExp(r'^(.+)\.([A-Za-z]+)\.json$', caseSensitive: false);
 
+/// 서버 `PH_ANY` 와 같다. 플레이스홀더 `{{뿌리.경로|필터|…}}`.
+/// 1: 뿌리, 2: 점 경로, 3: `|` 로 시작하는 필터들(없으면 빈 문자열).
+final RegExp serverPlaceholderPattern =
+    RegExp(r'\{\{\s*([a-z]+)\.([^}|\s]+)\s*((?:\|[^|}]*)*)\}\}');
+
+/// 서버 `PH_ROOTS` 와 같다. 다른 뿌리의 `{{…}}` 는 서버가 치환하지 않으므로 보지 않는다.
+const List<String> serverPlaceholderRoots = [
+  'params',
+  'query',
+  'headers',
+  'body',
+  'status',
+];
+
+/// 서버 `FILTERS` 와 같다. `default` 만 `default:<값>` 꼴로 값을 붙인다.
+const List<String> serverFilters = [
+  'int',
+  'number',
+  'bool',
+  'string',
+  'default',
+];
+
 /// 티켓 하나의 테스트 폴더 이름: att_104 → ATT-104.
 final RegExp testDirPattern = RegExp(r'^([a-z][a-z0-9]*)_([0-9]+)$');
 
@@ -56,13 +79,19 @@ E2E 테스트 폴더와 목 폴더가 서로 맞는지 기기 없이 검사한�
     (<tests> 바로 아래 파일과 support/ 처럼 티켓 꼴이 아닌 폴더는 보지 않는다)
   - 그 안의 *_test.dart 마다 줄 맨 앞에 const ticket = 'ATT-104' 가 있다
   - 테스트의 scenario: '이름' 과 .scenario('이름') 마다 <mocks>/ATT-104/_scenarios/이름/ 이 있다
-  - <mocks> 아래 모든 *.json 이 BOM 없는 UTF-8 JSON 이다
+  - <mocks> 아래 모든 *.json 이 UTF-8 JSON 이다(맨 앞의 BOM 은 된다. NaN, Infinity, 1e999 처럼 double 범위 밖의 실수는 안 된다)
   - 응답 파일 이름이 <endpoint>.<METHOD>.json 이다 (METHOD: GET POST PUT PATCH DELETE HEAD)
     아니면 경고만 한다(_mock.file 로 보내는 파일일 수 있다)
   - 서버가 읽지 않는 자리(_scenarios 바로 아래 파일, common/_scenarios/)의 파일은 경고
+  - 껍데기 이름은 대소문자까지 _envelope.json 이다(_Envelope.json 은 오류)
   - <mocks> 바로 아래 폴더는 common 이나 대문자 티켓(ATT-104)이다
+  - 응답 파일과 껍데기의 문자열 값에 든 플레이스홀더의 필터({{query.page|default:1|int}})가
+    int, number, bool, string, default:<값> 가운데 하나다(서버와 같은 규칙)
 
 오류가 없으면 ok 를 찍고 0, 있으면 stderr 에 오류를 찍고 1 로 끝난다.
+
+그 밖의 응답 파일 내용(_mock 값, _cases·_sequence 형식, when 의 키, 껍데기의 본문 자리)은
+보지 않는다. 그것은 서버의 검사로 본다: python3 <이 저장소>/server.py --check <mocks>
 ''';
 
 /// 검사 결과. 오류는 실패, 경고는 알림만.
@@ -255,7 +284,7 @@ void _checkMocks(CheckResult r, String mocksDir) {
       .listSync(recursive: true)
       .whereType<File>()
       .where((f) => _name(f).toLowerCase().endsWith('.json')))) {
-    _checkJson(r, f);
+    final (parsed, value) = _checkJson(r, f);
     // mocks 기준 상대 경로: [티켓, 파일], [티켓, _scenarios, 이름, ..., 파일] 등.
     // listSync 가 돌려주는 경로는 root.path 로 시작한다.
     final rel = f.path
@@ -283,12 +312,20 @@ void _checkMocks(CheckResult r, String mocksDir) {
         continue;
       }
     }
+    // 서버는 껍데기 이름을 대소문자까지 비교한다. _Envelope.json 은 어느 OS 에서도 읽지 않는다.
+    if (name != _envelopeFile && name.toLowerCase() == _envelopeFile) {
+      r.errors.add('${f.path}: 껍데기 파일 이름은 $_envelopeFile 이다(대소문자까지). '
+          '서버가 이 파일을 읽지 않음');
+      continue;
+    }
     if (name == _envelopeFile) {
       final scopeRoot = dirs.length == 1 ||
           (dirs.length == 3 && dirs[0] != _common && dirs[1] == _scenariosDir);
       if (!scopeRoot) {
         r.warnings.add('${f.path}: _envelope.json 은 티켓·common·시나리오 폴더 '
             '바로 아래에서만 읽는다');
+      } else if (parsed) {
+        _checkPlaceholders(r, f.path, value, '');
       }
       continue;
     }
@@ -297,37 +334,101 @@ void _checkMocks(CheckResult r, String mocksDir) {
       r.warnings.add('${f.path}: 응답 파일 이름이 아님 '
           '(<endpoint>.<METHOD>.json, METHOD: ${serverMethods.join(' ')}). '
           '_mock.file 로 보내는 파일이면 괜찮다');
+    } else if (parsed) {
+      _checkPlaceholders(r, f.path, value, '');
     }
   }
 }
 
-void _checkJson(CheckResult r, File f) {
+/// 서버 `_show` 와 같다: JSON 표기로, 60자가 넘으면 57자 뒤에 … 를 붙인다.
+String _show(Object? v) {
+  final text = jsonEncode(v);
+  return text.length <= 60 ? text : '${text.substring(0, 57)}…';
+}
+
+/// 서버 `validate_placeholders` 와 같은 규칙. [value] 안의 모든 문자열 값(키는 빼고)에서
+/// [serverPlaceholderRoots] 뿌리의 플레이스홀더를 찾아 필터를 본다. [where] 는 서버와 같은 자리 표기
+/// (`_cases[0].body.a`).
+void _checkPlaceholders(
+    CheckResult r, String path, Object? value, String where) {
+  if (value is String) {
+    for (final m in serverPlaceholderPattern.allMatches(value)) {
+      if (!serverPlaceholderRoots.contains(m[1])) continue;
+      for (final f in m[3]!.split('|').skip(1).map((s) => s.trim())) {
+        final colon = f.indexOf(':');
+        final name = colon < 0 ? f : f.substring(0, colon);
+        final String problem;
+        if (!serverFilters.contains(name)) {
+          problem = '모르는 필터 ${_show(f)} '
+              '(쓸 수 있는 필터: int, number, bool, string, default:<값>)';
+        } else if (name == 'default' && colon < 0) {
+          problem = 'default 는 "default:<값>" 꼴로 쓴다';
+        } else if (name != 'default' && colon >= 0) {
+          problem = '$name 필터에는 값을 붙이지 않는다: ${_show(f)}';
+        } else {
+          continue;
+        }
+        r.errors.add('$path: ${where.isEmpty ? '' : '$where: '}'
+            '플레이스홀더 ${_show(m[0])}: $problem');
+      }
+    }
+  } else if (value is List) {
+    for (var i = 0; i < value.length; i++) {
+      _checkPlaceholders(r, path, value[i], '$where[$i]');
+    }
+  } else if (value is Map) {
+    for (final e in value.entries) {
+      _checkPlaceholders(
+          r, path, e.value, where.isEmpty ? '${e.key}' : '$where.${e.key}');
+    }
+  }
+}
+
+/// JSON 으로 읽히면 (true, 값), 아니면 오류를 더하고 (false, null).
+(bool, Object?) _checkJson(CheckResult r, File f) {
   final List<int> bytes;
   try {
     bytes = f.readAsBytesSync();
   } on FileSystemException catch (e) {
     r.errors.add('${f.path}: 읽을 수 없음 (${e.message})');
-    return;
+    return (false, null);
   }
-  if (bytes.length >= 3 &&
+  // 맨 앞의 UTF-8 BOM 은 서버도 읽는다(read_json 의 utf-8-sig). 떼고 본다.
+  final bom = bytes.length >= 3 &&
       bytes[0] == 0xEF &&
       bytes[1] == 0xBB &&
-      bytes[2] == 0xBF) {
-    r.errors.add('${f.path}: 맨 앞에 UTF-8 BOM 이 있음 (서버가 JSON 으로 읽지 못함). '
-        'BOM 없는 UTF-8 로 저장');
-    return;
-  }
+      bytes[2] == 0xBF;
   final String text;
   try {
-    text = utf8.decode(bytes);
+    text = utf8.decode(bom ? bytes.sublist(3) : bytes);
   } on FormatException {
     r.errors.add('${f.path}: UTF-8 이 아님');
-    return;
+    return (false, null);
   }
+  final Object? value;
   try {
-    jsonDecode(text);
+    value = jsonDecode(text);
   } on FormatException catch (e) {
     r.errors.add('${f.path}: JSON 이 아님 (${e.message}'
         '${e.offset == null ? '' : ', 위치 ${e.offset}'})');
+    return (false, null);
   }
+  // 서버(read_json 의 _finite_float)는 double 범위 밖의 실수(1e999)를 JSON 이 아니라고 본다. 소수점이나 지수가 없는
+  // 아주 큰 정수는 된다. jsonDecode 는 둘 다 Infinity 로 읽으므로 값이 아니라 글의 수 토큰으로 가른다.
+  for (final m in _jsonToken.allMatches(text)) {
+    final t = m[0]!;
+    if (t.startsWith('"') || !t.contains(_fraction)) continue;
+    if (!double.parse(t).isFinite) {
+      final shown = t.length > 40 ? t.substring(0, 40) : t;
+      r.errors.add('${f.path}: JSON 이 아님 (범위 밖의 수 $shown. '
+          'double 로 나타낼 수 없다. 문자열로 쓴다)');
+      return (false, null);
+    }
+  }
+  return (true, value);
 }
+
+/// JSON 글의 문자열과 수 토큰. 이미 jsonDecode 가 받은 글에만 쓴다.
+final RegExp _jsonToken =
+    RegExp(r'"(?:[^"\\]|\\.)*"|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?');
+final RegExp _fraction = RegExp('[.eE]');

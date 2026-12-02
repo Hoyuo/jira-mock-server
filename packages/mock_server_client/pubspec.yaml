@@ -1,6 +1,6 @@
 name: mock_server_client
 description: jira-mock-server 관리 API 클라이언트와 목 폴더 검사기 (E2E 테스트용).
-version: 0.2.0
+version: 0.3.0
 publish_to: none
 
 environment:

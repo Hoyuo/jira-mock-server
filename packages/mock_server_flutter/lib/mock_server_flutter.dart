@@ -56,6 +56,7 @@
 ///       path: request.url.path,
 ///       mockFile: response.headers['x-mock-file'],
 ///       scenario: response.headers['x-mock-scenario'],
+///       status: response.statusCode,
 ///     );
 ///     return response;
 ///   }
@@ -104,7 +105,7 @@ final List<RequestOptions> mockRequests = [];
 /// 앱 Dio 에 끼우는 인터셉터.
 ///
 /// - 요청: 지금 티켓 헤더([MockServer.headers])를 붙이고 [mockRequests] 에 남긴다.
-/// - 응답: `x-mock-file: none`(목 파일 없이 `{}` 를 받음)이면 [MockServer.recordResponse] 로 기록한다.
+/// - 응답: `x-mock-file: none`(목 파일 없이 200 `{}` 나 STRICT=1 의 404 를 받음)이면 [MockServer.recordResponse] 로 기록한다.
 ///   4xx·5xx 처럼 Dio 가 오류로 넘기는 응답도 응답이 있으면 똑같이 기록한다.
 Interceptor mockInterceptor() => InterceptorsWrapper(
       onRequest: (options, handler) {
@@ -129,6 +130,7 @@ void _record(Response<dynamic> response) {
     path: response.requestOptions.uri.path,
     mockFile: response.headers.value('x-mock-file'),
     scenario: response.headers.value('x-mock-scenario'),
+    status: response.statusCode,
   );
 }
 
@@ -153,7 +155,8 @@ Future<void> waitFor(
 /// 테스트 이름은 `<TICKET>[ [scenario]] description` 이다.
 /// 시작할 때 이 티켓만 reset 하고, [scenario] 를 고르고, [routes] 의 목 파일이 있는지 확인한다.
 /// [routes] 가 비어도 티켓 폴더가 있는지는 확인한다(오타 난 티켓은 서버에서 조용히 common 으로 떨어진다).
-/// 끝날 때 목 파일 없이 `{}` 를 받은 요청이 있으면 실패한다. 일부러 비워 둔 것은 [allowMissing] 에
+/// 끝날 때 목 파일 없이 응답을 받은 요청(200 `{}`, 서버가 STRICT=1 이면 404)이 있으면 실패한다.
+/// 일부러 비워 둔 것은 [allowMissing] 에
 /// `'METHOD /path'` 꼴로 넣는다.
 void e2eTest(
   String description,

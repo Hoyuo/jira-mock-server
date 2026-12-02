@@ -50,7 +50,8 @@ Flutter 앱의 E2E 테스트를 macOS 데스크톱 앱(`-d macos`)으로 돌릴 
 | `DEVICE=mac`, 테스트 파일이 없는 폴더, `PLATFORM` 없음 | 모두 빌드 전에 종료 코드 2. 문구는 [6. 문제 해결](#6-문제-해결). `PLATFORM` 없음은 사용법 전체 뒤에 문구가 나옴 |
 | 모든 실행이 끝난 뒤 | `tool/mock-server`의 파일 체크섬이 그대로. `integration_test/`에 `.flutter_e2e_*` 파일이 남지 않음 |
 
-- 바꾸기 전 스크립트로 같은 폴더를 돌리면 두 번째 파일에서 실패하는 것(위 `v0.1.0` 표)과, 실패하는 파일과 통과하는 파일이 든 폴더의 종료 코드는 이번에 다시 돌리지 않았습니다(**확인하지 않음**).
+- 2026-12-03에 v0.3.0 스크립트(진입 파일의 `main()` 첫 줄에서 바인딩을 만들게 고친 것)로 [웹 문서 1장](web.md#이-mac에서-확인한-것)의 앱(`--platforms=web,macos`)에서 테스트 파일 넷을 `PLATFORM=macos`로 폴더째 돌렸습니다. 일부러 실패하는 파일이 있으면 `Some tests failed.`와 종료 코드 1, 빼면 `+5: All tests passed!`와 0이었고, 서버 로그에 파일마다의 요청 줄이 순서대로 있었습니다. 고치기 전 스크립트로도 실패 파일이 있으면 종료 코드 1이었습니다. `flutter test`는 flutter 도구가 결과를 모으므로(`flutter_tools`의 `commands/test.dart`) 웹의 E17과 관계없습니다.
+- 바꾸기 전 스크립트로 같은 폴더를 돌리면 두 번째 파일에서 실패하는 것(위 `v0.1.0` 표)은 이번에 다시 돌리지 않았습니다(**확인하지 않음**).
 - 가짜 flutter로 본 것: 진입 파일 내용과 `flutter test` 인자는 [공통 문서의 테스트 파일을 묶어 돌릴 때](README.md#테스트-파일을-묶어-돌릴-때-macos-웹)의 설명대로이고, 죽은 pid 이름으로 남은 진입 파일은 다음 실행이 지웠습니다. `kill -9` 뒤에 남은 진입 파일을 다음 실행이 지우는지와 TERM으로 멈췄을 때의 정리는 실제 빌드로는 **확인하지 않음**입니다.
 - Profile·Release 빌드의 `codesign` 확인은 위 `v0.1.0` 결과입니다.
 - PATH의 `fvm flutter`로 넘어가는 경로와 GitHub Actions에서 CI 잡 실행은 **확인하지 않음**입니다.
@@ -277,6 +278,7 @@ flutter-e2e: 서버 로그 <앱>/build/mock-server.log
 - 종료 코드는 0이었습니다. 첫 줄의 진입 파일은 실행이 끝나면 지워집니다.
 - 테스트 이름 앞의 `att_104/clock_out_test.dart`는 묶을 때 붙는 파일 경로입니다. 테스트 파일이 하나뿐이면 묶지 않으므로 붙지 않습니다.
 - 첫 줄의 포트는 실행마다 다릅니다. 3000번은 쓰지 않습니다.
+- 새 앱의 첫 빌드에서는 위 출력 사이에 `warning: Run script build phase 'Run Script' will be run during every build because it does not specify any outputs. …` 경고가 한 줄 더 나옵니다. 실패가 아닙니다.
 - `v0.1.0` 확인에서 새 앱을 처음 빌드한 실행은 빌드를 포함해 약 24초 걸렸습니다.
 - 테스트하는 동안 앱 창이 뜹니다.
 - **`Failed to foreground app; open returned 1`은 무시합니다.** 통과한 실행마다 찍혔습니다.
@@ -304,7 +306,7 @@ flutter-e2e: 테스트 파일 2개를 integration_test/.flutter_e2e_macos_45757.
 
 ### 서버 로그
 
-스크립트가 끝나면 `build/mock-server.log`에 서버 로그가 남습니다. 아래는 `v0.1.0` 스크립트로 `integration_test/att_104`(테스트 파일 하나)를 돌린 실행의 로그입니다. 로그 꼴은 서버가 정하므로 지금 스크립트에서도 같습니다.
+스크립트가 끝나면 `build/mock-server.log`에 서버 로그가 남습니다. 아래는 `v0.1.0` 스크립트로 `integration_test/att_104`(테스트 파일 하나)를 돌린 실행의 로그입니다. 요청 줄의 꼴은 서버가 정하므로 지금 스크립트에서도 같습니다. 기동 줄은 지금 서버에서 `ticket header:` 다음에 `listen: 0.0.0.0:<포트>` 줄이 하나 더 있습니다.
 
 ```
 mock-server: http://localhost:55596
@@ -422,7 +424,7 @@ When the exception was thrown, this was the stack:
 00:00 +0 -2: Some tests failed.
 ```
 
-이때 `build/mock-server.log`에는 기동 줄 4개(`mock-server: …`, `mocks:`, `ticket header:`, `routes:`)만 있고 요청 줄이 하나도 없습니다. 요청이 서버까지 오지 못했다는 뜻입니다.
+이때 `build/mock-server.log`에는 기동 줄(`mock-server: …`, `mocks:`, `ticket header:`, `routes:`. 지금 서버는 `listen:` 줄이 더 있다)만 있고 요청 줄이 하나도 없습니다. 요청이 서버까지 오지 못했다는 뜻입니다.
 [3-2](#3-2-macos-debugprofileentitlements에-네트워크-클라이언트-권한)대로 `network.client`를 넣고 같은 명령을 다시 돌리자 2개 모두 통과했습니다.
 
 ### 증상별 정리
@@ -440,6 +442,7 @@ When the exception was thrown, this was the stack:
 | `flutter-e2e: flutter 를 찾지 못함. PATH 에 넣거나 FLUTTER=<flutter 경로> 로 준다` (종료 코드 2) | PATH에 `flutter`도 `fvm`도 없음 | PATH에 넣거나 `FLUTTER=<flutter 경로>` |
 | `flutter-e2e: pubspec.yaml 이 없음: <폴더> (앱 루트에서 실행한다)` (종료 코드 2) | 앱 루트가 아닌 곳(예: `tool/`)에서 실행 | 앱 루트에서 `tool/mock-server/scripts/flutter-e2e.sh`로 부름 |
 | `flutter-e2e: 목 폴더가 없음: e2e/nope (MOCKS_DIR 로 바꿀 수 있다)` (종료 코드 2) | `MOCKS_DIR`이 틀렸거나 `e2e/mocks/`가 없음 | 목 폴더를 만들거나 `MOCKS_DIR`을 고침 |
+| 서버 로그(`build/mock-server.log`)에 `500 GET /attendance/today ticket=ATT-104: ATT-104/attendance/today.GET.json: _mock·body 와 같은 객체에 둘 수 없는 키: "status". 응답 본문은 "body" 안에 넣는다` (OS와 상관없는 줄이라 서버에 직접 요청해 받음. 이 OS의 앱으로는 확인하지 않음) | 응답 파일을 잘못 씀. v0.3.0부터 500 오류다 | [공통 문서의 목 파일 오류](README.md#목-파일-오류)대로 고친다. `python3 tool/mock-server/server.py --check e2e/mocks`로 한 번에 찾는다 |
 
 표의 문구는 모두 이 Mac에서 직접 재현해서 옮겼습니다. `PLATFORM`, `DEVICE`, 빈 폴더 줄은 지금 스크립트로, 나머지는 `v0.1.0` 확인 때 받았습니다. `flutter`, `pubspec.yaml`, 목 폴더 문구는 스크립트에서 바뀌지 않았습니다.
 `IntegrationTestWidgetsFlutterBinding.ensureInitialized()`를 빠뜨린 경우, 빠진 목(`x-mock-file: none`)으로 실패하는 경우처럼 플랫폼과 관계없는 문제는 [공통 문서의 테스트 쓰기](README.md#테스트-쓰기)를 봅니다.

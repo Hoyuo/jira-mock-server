@@ -10,6 +10,8 @@
 set -uo pipefail
 # CDPATH 가 export 되어 있으면 상대 경로 cd 가 다른 폴더로 가고 그 경로를 stdout 에 찍는다.
 unset CDPATH
+# 셸에 export 된 서버 설정이 단계의 결과를 바꾸지 않게 모두 지운다(없으면 기본값). PORT 는 서버를 띄우는 곳마다 직접 준다.
+unset MOCK_HOST MOCKS_DIR TICKET_HEADER SOCKET_TIMEOUT MAX_BODY_BYTES ADMIN_ORIGINS STRICT DEFAULT_TICKET E2E_STRICT_LOG
 
 # npx 로 bru 를 받을 때의 버전. 이 버전과 4.2.1 로 컬렉션을 돌려 봤다.
 BRU_NPX_VERSION=4.4.0
@@ -21,19 +23,21 @@ usage() {
 태그를 달기 전에 저장소 루트에서 아래를 차례로 돌린다. 하나가 실패해도 나머지를 돌리고 끝에 표로 모은다.
 
   1. 서버 테스트          python3 -B -m unittest
-  2. mock_server_client   dart pub get, dart analyze --fatal-infos, dart format 검사, dart test
-  3. mock_server_flutter  flutter pub get, flutter analyze --fatal-infos, dart format 검사, flutter test
-  4. Bruno 계약           빈 포트로 server.py 를 띄우고 bruno/ 컬렉션을 두 번 돌린다(같은 서버에서)
-  5. 문서 링크            README.md 와 docs/ 아래 .md 의 상대 링크와 앵커 (scripts/check_links.py)
-  6. 셸 문법              scripts/*.sh 에 bash -n
-  7. shellcheck           scripts/*.sh 에 shellcheck -S warning
+  2. 샘플 목 검사         python3 -B server.py --check mocks (저장소의 mocks/ 를 서버 규칙으로 검사)
+  3. mock_server_client   dart pub get, dart analyze --fatal-infos, dart format 검사, dart test
+  4. mock_server_flutter  flutter pub get, flutter analyze --fatal-infos, dart format 검사, flutter test
+  5. Bruno 계약           빈 포트로 server.py 를 띄우고 bruno/ 컬렉션을 두 번 돌린다(같은 서버에서)
+  6. 문서 링크            README.md 와 docs/ 아래 .md 의 상대 링크와 앵커 (scripts/check_links.py)
+  7. 셸 문법              scripts/*.sh 에 bash -n
+  8. shellcheck           scripts/*.sh 에 shellcheck -S warning
 
 옵션
-  --quick     3번과 4번을 건너뛴다.
+  --quick     4번과 5번을 건너뛴다.
   -h, --help  이 도움말.
 
 환경 변수
-  PYTHON        기본 python3. 2번의 dart test 가 띄우는 서버도 이 값을 쓴다.
+  PYTHON        기본 python3. 여러 단어 명령도 된다(예: "uv run --python 3.8 python").
+                그 명령이 가리키는 인터프리터 경로를 찾아 모든 단계에 쓴다(3번의 dart test 가 띄우는 서버도).
   DART          dart 를 부르는 명령. 기본은 PATH 의 dart, 없으면 fvm dart.
   FLUTTER       flutter 를 부르는 명령. 기본은 PATH 의 flutter, 없으면 fvm flutter.
   BRU           bru(Bruno CLI)를 부르는 명령. 기본은 PATH 의 bru.
@@ -61,8 +65,15 @@ ROOT="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
 
 PYTHON="${PYTHON:-python3}"
-export PYTHON
 read -r -a PY_CMD <<<"$PYTHON"
+# dart test 와 flutter-e2e.sh 는 PYTHON 을 실행 파일 하나로 부른다. 여러 단어 명령이어도 되게, 그 명령이 가리키는
+# 인터프리터의 경로로 바꿔 export 한다. 찾지 못하면(명령이 없으면) 그대로 두고 1번 단계가 실패로 알린다.
+if PY_EXE="$("${PY_CMD[@]}" -c 'import sys; print(sys.executable)' 2>/dev/null)" && [ -n "$PY_EXE" ]; then
+  PY_CMD=("$PY_EXE")
+  PYTHON="$PY_EXE"
+fi
+export PYTHON
+echo "python: $PYTHON ($("${PY_CMD[@]}" -V 2>&1))"
 
 # ---------- 정리 ----------
 
@@ -163,6 +174,11 @@ step_server() {
   run_in . "${PY_CMD[@]}" -B -m unittest
 }
 
+# 경로를 직접 준다. 환경 변수 MOCKS_DIR 이 있어도 저장소의 mocks/ 를 본다.
+step_mocks() {
+  run_in . "${PY_CMD[@]}" -B server.py --check mocks
+}
+
 step_client() {
   resolve_dart || return $?
   local d=packages/mock_server_client
@@ -199,9 +215,10 @@ step_bruno() {
   TMP_DIR="$(mktemp -d "${tmp_base%/}/jira-mock-check.XXXXXX")" || return 1
   local log="$TMP_DIR/server.log" port="" i run before after
 
-  # TICKET_HEADER 를 비워 컬렉션이 쓰는 기본 헤더(X-Jira-Ticket)로 띄운다. 빈 값이면 서버가 기본값을 쓴다.
-  echo "\$ PORT=0 MOCKS_DIR=$ROOT/mocks ${PY_CMD[*]} -B server.py"
-  PORT=0 TICKET_HEADER='' MOCKS_DIR="$ROOT/mocks" "${PY_CMD[@]}" -B server.py >"$log" 2>&1 &
+  # 설정은 기본값으로 띄운다(맨 위에서 설정 변수를 지웠다). 티켓 헤더는 컬렉션이 쓰는 X-Jira-Ticket 이다.
+  # 바인딩은 루프백이다(bru 는 127.0.0.1 로 부른다).
+  echo "\$ PORT=0 MOCK_HOST=127.0.0.1 MOCKS_DIR=$ROOT/mocks ${PY_CMD[*]} -B server.py"
+  PORT=0 MOCK_HOST=127.0.0.1 MOCKS_DIR="$ROOT/mocks" "${PY_CMD[@]}" -B server.py >"$log" 2>&1 &
   SERVER_PID=$!
   for i in $(seq 1 50); do
     port="$(sed -n '1s/^mock-server: http:\/\/localhost:\([0-9][0-9]*\)$/\1/p' "$log")"
@@ -210,7 +227,7 @@ step_bruno() {
     sleep 0.2
   done
   if [ -z "$port" ]; then
-    echo "서버가 10초 안에 포트를 알리지 않음. 서버 출력:" >&2
+    echo "서버가 포트를 알리지 않음(10초 안에 첫 줄이 없거나 오류로 끝남). 서버 출력:" >&2
     cat "$log" >&2
     return 1
   fi
@@ -255,8 +272,8 @@ step_shellcheck() {
 
 # ---------- 실행 ----------
 
-STEP_FUNCS=(step_server step_client step_flutter step_bruno step_links step_bash_syntax step_shellcheck)
-STEP_NAMES=("서버 테스트" "mock_server_client" "mock_server_flutter" "Bruno 계약" "문서 링크" "셸 문법" "shellcheck")
+STEP_FUNCS=(step_server step_mocks step_client step_flutter step_bruno step_links step_bash_syntax step_shellcheck)
+STEP_NAMES=("서버 테스트" "샘플 목 검사" "mock_server_client" "mock_server_flutter" "Bruno 계약" "문서 링크" "셸 문법" "shellcheck")
 RESULTS=()
 TIMES=()
 NOTES=()

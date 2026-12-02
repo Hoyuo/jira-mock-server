@@ -89,6 +89,11 @@ void main() {
             .having((e) => e.type, 'type', DioExceptionType.badResponse)),
       );
       expect(mock.missing.single.route, 'POST /attendance/clock-out');
+      expect(mock.missing.single.status, 404);
+      expect(
+          () => mock.verifyNoMissingMocks(),
+          throwsA(isA<MockServerException>().having((e) => e.message, 'message',
+              startsWith('목 파일이 없어 404 오류를 받은 요청 1건'))));
     });
 
     test('응답이 없는 오류는 기록하지 않는다', () async {

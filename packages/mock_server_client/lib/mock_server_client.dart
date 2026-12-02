@@ -20,20 +20,28 @@ class MockServerException implements Exception {
   String toString() => 'MockServerException: $message';
 }
 
-/// 앱 요청이 목 파일 없이 `{}` 를 받은 기록 (x-mock-file: none).
+/// 앱 요청이 목 파일 없이 응답을 받은 기록 (x-mock-file: none).
+/// 서버는 200 `{}` 를 주고, STRICT=1 로 띄웠으면 404 오류를 준다.
 class MissingMock {
-  MissingMock(this.method, this.path, this.ticket, this.scenario);
+  MissingMock(this.method, this.path, this.ticket, this.scenario,
+      [this.status]);
   final String method;
   final String path;
   final String? ticket;
   final String? scenario;
 
+  /// 받은 응답의 상태 코드. [MockServer.recordResponse] 에 주지 않았으면 null.
+  final int? status;
+
   /// `/_mock/routes` 와 같은 "METHOD /path" 꼴.
   String get route => '$method $path';
 
   @override
-  String toString() =>
-      '$route (ticket=${ticket ?? '-'}, scenario=${scenario ?? '기본'})';
+  String toString() => _describe(withStatus: false);
+
+  String _describe({required bool withStatus}) =>
+      '$route (ticket=${ticket ?? '-'}, scenario=${scenario ?? '기본'}'
+      '${withStatus ? ', ${status ?? 200}' : ''})';
 }
 
 /// 목 서버 하나와 지금 테스트의 티켓을 들고 있는 클라이언트.
@@ -218,7 +226,7 @@ class MockServer {
 
   /// 이 서버가 jira-mock-server 이고 이 티켓 폴더가 있는지 확인하고,
   /// 스코프별 "METHOD /path" 목록을 돌려준다. 키는 common, 티켓, 티켓/_scenarios/이름.
-  /// 오타 난 티켓은 서버에서 조용히 common 으로 떨어지므로(KNOWN-ISSUES C2) 여기서 잡는다.
+  /// 오타 난 티켓도 서버는 common 으로 응답하고 x-mock-warning 헤더와 로그로만 알리므로 여기서 잡는다.
   Future<Map<String, List<String>>> routes() async {
     final t = _requireTicket;
     final r = await _send('GET', '/_mock/routes', query: {'ticket': t});
@@ -272,18 +280,21 @@ class MockServer {
   }
 
   /// 앱 HTTP 클라이언트의 응답 훅에서 부른다. x-mock-file: none 이면 기록한다.
-  /// 목이 없으면 서버(`_handle`)는 항상 200 {} 를 주므로 성공 응답만 보면 된다.
-  /// [path] 에 쿼리가 붙어 있으면 떼고 기록한다.
+  /// 목이 없으면 서버는 200 {} 를 준다(서버를 STRICT=1 로 띄웠으면 404 오류).
+  /// 둘 다 x-mock-file: none 이므로 성공 응답과 오류 응답의 훅에서 모두 부른다.
+  /// [path] 에 쿼리가 붙어 있으면 떼고 기록한다. [status] 는 받은 상태 코드다.
+  /// [verifyNoMissingMocks] 의 메시지가 이것으로 200 {} 와 404 오류를 가린다(빼면 200 으로 본다).
   void recordResponse({
     required String method,
     required String path,
     required String? mockFile,
     String? scenario,
+    int? status,
   }) {
     if (mockFile == 'none') {
       final q = path.indexOf('?');
       _missing.add(MissingMock(method.toUpperCase(),
-          q < 0 ? path : path.substring(0, q), _ticket, scenario));
+          q < 0 ? path : path.substring(0, q), _ticket, scenario, status));
     }
   }
 
@@ -294,10 +305,25 @@ class MockServer {
     final bad = _missing.where((m) => !allowed.contains(m.route)).toList();
     _missing.clear();
     if (bad.isNotEmpty) {
-      throw MockServerException(
-          '목 파일 없이 200 {} 를 받은 요청 ${bad.length}건:\n  ${bad.join('\n  ')}\n'
-          'mocks/${_ticket ?? '<티켓>'}/ 나 mocks/common/ 에 '
-          '<endpoint>.<METHOD>.json 을 추가하거나 allow 에 넣는다');
+      // 첫 줄은 받은 응답에 맞춘다. 200 {} 만 받았을 때의 문구는 웹 문서가 인용한다.
+      final statuses = bad.map((m) => m.status ?? 200).toSet();
+      final mixed = statuses.length > 1;
+      final String head;
+      if (mixed) {
+        head = '목 파일이 없는 요청 ${bad.length}건 (200 {} 또는 STRICT=1 의 404 오류)';
+      } else if (statuses.single == 200) {
+        head = '목 파일 없이 200 {} 를 받은 요청 ${bad.length}건';
+      } else if (statuses.single == 404) {
+        head = '목 파일이 없어 404 오류를 받은 요청 ${bad.length}건 (서버가 STRICT=1)';
+      } else {
+        head = '목 파일이 없어 ${statuses.single} 을 받은 요청 ${bad.length}건';
+      }
+      // 이 클라이언트는 서버의 목 폴더 경로를 모른다(flutter-e2e.sh 는 e2e/mocks, 서버 저장소는 mocks).
+      throw MockServerException('$head:\n'
+          '  ${bad.map((m) => m._describe(withStatus: mixed)).join('\n  ')}\n'
+          '목 폴더(서버의 MOCKS_DIR)의 ${_ticket ?? '<티켓>'}/ 나 common/ 에 '
+          '<endpoint>.<METHOD>.json 을 추가하거나 e2eTest 의 allowMissing'
+          '(verifyNoMissingMocks 는 allow)에 넣는다');
     }
   }
 }

@@ -13,7 +13,7 @@ Flutter 앱의 E2E 테스트를 iOS 시뮬레이터로 돌릴 때 따라 하는 
   - 시뮬레이터 앱은 Mac의 네트워크를 그대로 씁니다. 그래서 시뮬레이터 안의 `127.0.0.1`이 곧 서버가 도는 Mac입니다.
   - Android처럼 `adb reverse`를 걸 일이 없습니다. 스크립트(`scripts/flutter-e2e.sh`)도 iOS에서는 걸지 않습니다.
   - 스크립트가 빈 포트로 서버를 띄우고 `--dart-define=MOCK_BASE_URL=http://127.0.0.1:<포트>`로 넘깁니다.
-- **`localhost` 대신 `127.0.0.1`을 씁니다.** 서버는 IPv4로만 열립니다(`server.py`의 `create_server` 기본 host가 `0.0.0.0`).
+- **`localhost` 대신 `127.0.0.1`을 씁니다.** 서버는 IPv4로만 열립니다(`MOCK_HOST` 기본값 `0.0.0.0`, 스크립트도 `0.0.0.0`으로 띄운다).
   `localhost`는 먼저 IPv6 `::1`로 가서 거절당하고 `127.0.0.1`로 넘어갑니다([4-5. localhost 로 붙여 본 결과](#4-5-localhost-로-붙여-본-결과)).
   이 Mac에서는 Dio와 `cupertino_http` 모두 `localhost`로도 통과했습니다. 그래도 첫 연결이 한 번 거절되는 구조이고 클라이언트마다 다를 수 있으니 `127.0.0.1`을 씁니다.
 - **iOS에서 하는 설정은 보통 없습니다.**
@@ -265,7 +265,7 @@ flutter devices
 PLATFORM=ios DEVICE=<UDID> tool/mock-server/scripts/flutter-e2e.sh integration_test/att_104
 ```
 
-성공하면 이렇게 나옵니다(`v0.1.0` 스크립트로 받은 출력. 경로는 `<앱>`으로 줄임). 처음 빌드는 이 Mac에서 25초쯤 걸렸습니다. 지금 스크립트로는 **확인하지 않음**입니다.
+성공하면 이렇게 나옵니다(`v0.1.0` 스크립트로 받은 출력. 경로는 `<앱>`으로 줄임). 처음 빌드는 이 Mac에서 25초쯤 걸렸습니다. v0.3.0 스크립트로 테스트 파일 셋을 폴더째 돌린 실행(2026-12-03, iPhone 17, iOS 27.2)도 종료 코드 0이었습니다. 그때는 테스트 줄 앞에 파일의 절대 경로가 붙고, 파일마다 `Xcode build done.`이 한 번씩 찍혔습니다.
 
 ```
 flutter-e2e: 목 서버 http://127.0.0.1:55705 (mocks: <앱>/e2e/mocks)
@@ -425,6 +425,7 @@ flutter-e2e: DEVICE=ADC1138F-9DC8-4244-8208-FFA4015FCD11 시뮬레이터가 켜�
 | `NSErrorClientException: The resource could not be loaded because the App Transport Security policy requires the use of a secure connection. [domain=NSURLErrorDomain, code=-1022]` | URLSession 계열 클라이언트가 루프백이 아닌 평문 HTTP 주소로 요청함(`http://example.com/`으로 재현). `NSAllowsLocalNetworking`만으로는 그대로였음 | 주소를 `127.0.0.1`로 바꿉니다. 꼭 그 주소여야 하면 [3-3](#3-3-선택-urlsession-계열-클라이언트-ats-예외-debug만)대로 Debug에만 `NSAllowsArbitraryLoads` |
 | `NSErrorClientException: The request timed out. [domain=NSURLErrorDomain, code=-1001]` (Mac의 LAN IP로 요청) | 이 Mac에서는 Mac 자신의 `curl`도 LAN IP로 시간 초과였고 macOS 방화벽이 켜져 있었음. 정확한 원인은 **확인하지 않음** | 시뮬레이터에서는 `127.0.0.1`을 씁니다 |
 | `Profile mode is not supported for simulators.` | 시뮬레이터로 profile 빌드를 함 | 시뮬레이터 E2E는 Debug로 돕니다. 따로 할 일 없음 |
+| 서버 로그(`build/mock-server.log`)에 `500 GET /attendance/today ticket=ATT-104: ATT-104/attendance/today.GET.json: _mock·body 와 같은 객체에 둘 수 없는 키: "status". 응답 본문은 "body" 안에 넣는다` (OS와 상관없는 줄이라 서버에 직접 요청해 받음. 이 OS의 앱으로는 확인하지 않음) | 응답 파일을 잘못 씀. v0.3.0부터 500 오류다 | [공통 문서의 목 파일 오류](README.md#목-파일-오류)대로 고친다. `python3 tool/mock-server/server.py --check e2e/mocks`로 한 번에 찾는다 |
 
 스크립트 자체의 설정 오류(종료 코드 2)와 모든 플랫폼에 공통인 실수는 [공통 문서의 실행](README.md#실행) 절에 있습니다.
 

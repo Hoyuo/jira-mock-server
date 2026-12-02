@@ -265,7 +265,7 @@ emulator-5554	device
 PLATFORM=android DEVICE=emulator-5554 tool/mock-server/scripts/flutter-e2e.sh
 ```
 
-경로를 빼면 `integration_test` 전체를 돌립니다. Android는 테스트 파일을 묶지 않고 폴더를 그대로 `flutter test`에 넘깁니다. 통과하면 이렇게 나옵니다(`v0.1.0` 스크립트로 받은 이 Mac의 출력. 지금 스크립트로는 **확인하지 않음**).
+경로를 빼면 `integration_test` 전체를 돌립니다. Android는 테스트 파일을 묶지 않고 폴더를 그대로 `flutter test`에 넘깁니다. 통과하면 이렇게 나옵니다(`v0.1.0` 스크립트로 받은 이 Mac의 출력). v0.3.0 스크립트로 테스트 파일 셋을 폴더째 돌린 실행(2026-12-03)도 종료 코드 0이었습니다. 그때는 테스트 줄 앞에 파일의 절대 경로가 붙고(`00:00 +0: <앱>/integration_test/att_104/second_test.dart: ATT-104 …`), 파일마다 `Running Gradle task 'assembleDebug'`가 한 번씩 찍혔습니다.
 
 ```
 flutter-e2e: 목 서버 http://127.0.0.1:55803 (mocks: <앱>/e2e/mocks)
@@ -436,7 +436,8 @@ jobs:
 | 빌드 실패: `Manifest merger failed : Attribute application@networkSecurityConfig value=(@xml/network_security_config) from AndroidManifest.xml:3:18-78 is also present at AndroidManifest.xml:6:9-64 value=(@xml/app_network_config). Suggestion: add 'tools:replace="android:networkSecurityConfig"' to <application> element at AndroidManifest.xml:3:5-81 to override.` | `src/main` 매니페스트에 이미 다른 `networkSecurityConfig`가 있다 | debug·profile 매니페스트에 `tools:replace="android:networkSecurityConfig"`를 붙인다([위 예시](#android-전용-평문-http-허용-debugprofile만)) |
 | `flutter-e2e: adb 가 없음 (Android SDK platform-tools 를 PATH 에)`, 종료 코드 2 | PATH에 `adb`가 없다 | Android SDK의 `platform-tools`를 PATH에 넣는다 |
 | `flutter-e2e: PLATFORM=android\|ios\|macos\|web 가 필요함 (지금: '')`, 종료 코드 2 | `PLATFORM`을 빼먹었다 | `PLATFORM=android`를 준다 |
-| 테스트는 통과했는데 끝에 `200 GET /favicon.ico ticket=- -> (없음, {})`와 `flutter-e2e: 경고: 목 파일 없이 {} 를 받은 요청이 있음 (위 줄)` | WebView나 네이티브 코드의 요청은 Dio 인터셉터를 거치지 않는다. 그래서 티켓 헤더도 없고(`ticket=-`) `e2eTest`가 잡지 못한다. 스크립트의 서버 로그 검사만 잡는다 | 그 요청의 목 파일을 `common`에 두거나, 앱이 그 요청에도 티켓 헤더를 붙이게 한다. `E2E_STRICT_LOG=1`이면 이 경우 종료 코드 3이다(스크립트 코드 기준) |
+| 테스트는 통과했는데 끝에 `200 GET /favicon.ico ticket=- -> (없음, {})`와 `flutter-e2e: 경고: 목 파일이 없는 요청이 있음 (위 줄. 서버는 200 {} 를, STRICT=1 이면 404 오류를 준다)` | WebView나 네이티브 코드의 요청은 Dio 인터셉터를 거치지 않는다. 그래서 티켓 헤더도 없고(`ticket=-`) `e2eTest`가 잡지 못한다. 스크립트의 서버 로그 검사만 잡는다 | 그 요청의 목 파일을 `common`에 두거나, 앱이 그 요청에도 티켓 헤더를 붙이게 한다. `E2E_STRICT_LOG=1`이면 이 경우 종료 코드 3이다(스크립트 코드 기준) |
+| 서버 로그(`build/mock-server.log`)에 `500 GET /attendance/today ticket=ATT-104: ATT-104/attendance/today.GET.json: _mock·body 와 같은 객체에 둘 수 없는 키: "status". 응답 본문은 "body" 안에 넣는다` (OS와 상관없는 줄이라 서버에 직접 요청해 받음. 이 OS의 앱으로는 확인하지 않음) | 응답 파일을 잘못 씀. v0.3.0부터 500 오류다 | [공통 문서의 목 파일 오류](README.md#목-파일-오류)대로 고친다. `python3 tool/mock-server/server.py --check e2e/mocks`로 한 번에 찾는다 |
 
 이렇게 재현했습니다.
 

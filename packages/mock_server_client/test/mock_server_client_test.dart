@@ -51,9 +51,17 @@ Future<void> startServer() async {
   server = await Process.start(
     Platform.environment['PYTHON'] ?? 'python3',
     [serverScript().path],
+    // 셸이 export 한 설정이 끼지 않게 서버 설정을 모두 직접 준다. 빈 값은 기본값이다.
     environment: {
       'PORT': '0',
+      'MOCK_HOST': '127.0.0.1',
       'MOCKS_DIR': mocksDir.path,
+      'TICKET_HEADER': '',
+      'SOCKET_TIMEOUT': '',
+      'MAX_BODY_BYTES': '',
+      'ADMIN_ORIGINS': '',
+      'STRICT': '',
+      'DEFAULT_TICKET': '',
       'PYTHONUNBUFFERED': '1',
     },
   );
@@ -271,6 +279,38 @@ void main() {
               allOf(contains('1건'), contains('GET /b'),
                   isNot(contains('GET /a'))))));
       expect(m.missing, isEmpty);
+    });
+  });
+
+  group('빠진 목 메시지', () {
+    Matcher fails(Matcher message) => throwsA(isA<MockServerException>()
+        .having((e) => e.message, 'message', message));
+    const hint = '목 폴더(서버의 MOCKS_DIR)의 ATT-1/ 나 common/ 에 '
+        '<endpoint>.<METHOD>.json 을 추가하거나 e2eTest 의 allowMissing'
+        '(verifyNoMissingMocks 는 allow)에 넣는다';
+
+    test('받은 상태에 맞는 첫 줄과 목 폴더를 짐작하지 않는 힌트', () {
+      final m = MockServer(baseUrl: Uri.parse('http://x'))..useTicket('ATT-1');
+      m.recordResponse(method: 'GET', path: '/a', mockFile: 'none');
+      expect(
+          m.verifyNoMissingMocks,
+          fails(equals('목 파일 없이 200 {} 를 받은 요청 1건:\n'
+              '  GET /a (ticket=ATT-1, scenario=기본)\n$hint')));
+      m.recordResponse(
+          method: 'GET', path: '/b', mockFile: 'none', status: 404);
+      expect(
+          m.verifyNoMissingMocks,
+          fails(equals('목 파일이 없어 404 오류를 받은 요청 1건 (서버가 STRICT=1):\n'
+              '  GET /b (ticket=ATT-1, scenario=기본)\n$hint')));
+      m.recordResponse(
+          method: 'GET', path: '/a', mockFile: 'none', status: 200);
+      m.recordResponse(
+          method: 'GET', path: '/b', mockFile: 'none', status: 404);
+      expect(
+          m.verifyNoMissingMocks,
+          fails(startsWith('목 파일이 없는 요청 2건 (200 {} 또는 STRICT=1 의 404 오류):\n'
+              '  GET /a (ticket=ATT-1, scenario=기본, 200)\n'
+              '  GET /b (ticket=ATT-1, scenario=기본, 404)\n')));
     });
   });
 
