@@ -1,8 +1,10 @@
-# iOS 시뮬레이터에서 Flutter E2E 돌리기
+# Flutter 앱: iOS 시뮬레이터
+
+> 이 문서는 **Flutter 앱**(Dart 코드, Dio, `integration_test`, `scripts/flutter-e2e.sh`)을 iOS 시뮬레이터에서 돌리는 방법입니다. 네이티브 iOS 앱(Swift)은 연동 방법(Dart 패키지, 실행 스크립트)이 다르므로 [저장소 README의 앱 종류별 연동](../../README.md#앱-종류별-연동)을 봅니다. 이 문서에서는 ATS 설정(3-3)만 같이 씁니다.
 
 Flutter 앱의 E2E 테스트를 iOS 시뮬레이터로 돌릴 때 따라 하는 문서입니다.
-여러 플랫폼이 같이 쓰는 단계는 [README](../../README.md#flutter-앱에서-쓰기-e2e)로 링크하고, 여기에는 iOS에서 다른 점만 자세히 씁니다.
-다른 OS 문서는 [README의 OS별 안내](../../README.md#os별-안내)에 있습니다.
+여러 플랫폼이 같이 쓰는 단계는 [Flutter 공통 문서](README.md)(아래에서 "공통 문서")로 링크하고, 여기에는 iOS에서 다른 점만 자세히 씁니다.
+다른 OS 문서는 [공통 문서의 OS별 안내](README.md#os별-안내)에 있습니다.
 
 ## 1. 한눈에
 
@@ -27,7 +29,7 @@ Flutter 앱의 E2E 테스트를 iOS 시뮬레이터로 돌릴 때 따라 하는 
 
 | 한 일 | 결과 |
 |---|---|
-| `flutter create --platforms=ios`로 새 앱을 만들고 README와 이 문서대로 설정. 앱 화면(`lib/main.dart`), 테스트, 목 JSON은 README의 ATT-104 예시에 맞춘 것을 씀. 테스트 파일에는 README 예시의 2개에 확인용 테스트 1개(`모든 요청에 티켓 헤더가 붙는다`)를 더해서 이 문서의 출력은 `+3`으로 끝남. README 예시 그대로면 `+2` | `flutter analyze` 문제 없음, `check_e2e_mocks` `ok` |
+| `flutter create --platforms=ios`로 새 앱을 만들고 공통 문서와 이 문서대로 설정. 앱 화면(`lib/main.dart`), 테스트, 목 JSON은 공통 문서의 ATT-104 예시에 맞춘 것을 씀. 테스트 파일에는 공통 문서 예시의 2개에 확인용 테스트 1개(`모든 요청에 티켓 헤더가 붙는다`)를 더해서 이 문서의 출력은 `+3`으로 끝남. 공통 문서 예시 그대로면 `+2` | `flutter analyze` 문제 없음, `check_e2e_mocks` `ok` |
 | 시뮬레이터를 켜지 않고 스크립트로 실행 | 실패. 오류는 [6. 문제 해결](#6-문제-해결)에 그대로 옮김 |
 | iOS 설정 없이(Info.plist 그대로) 스크립트로 `integration_test/att_104` 실행 | 3개 모두 통과, 종료 코드 0 |
 | `--plain-name '500'`으로 한 테스트만 실행 | 1개 통과 |
@@ -44,7 +46,7 @@ Flutter 앱의 E2E 테스트를 iOS 시뮬레이터로 돌릴 때 따라 하는 
 
 위 표는 `v0.1.0` 스크립트로 한 것입니다. **지금 스크립트로 한 것** (2026-12-02):
 
-환경: Flutter 3.47.9 (stable, Dart 3.13.7), iOS 27.2 시뮬레이터 `iPhone 17e`(`57ABB9F8-53C9-468D-826B-28AD1900B811`). `flutter create --platforms=ios --org com.example my_app`으로 새 앱을 만들고, 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 README대로 설정했습니다. iOS 설정은 하지 않았습니다. `integration_test/att_104/`에는 README 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다.
+환경: Flutter 3.47.9 (stable, Dart 3.13.7), iOS 27.2 시뮬레이터 `iPhone 17e`(`57ABB9F8-53C9-468D-826B-28AD1900B811`). `flutter create --platforms=ios --org com.example my_app`으로 새 앱을 만들고, 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 공통 문서대로 설정했습니다. iOS 설정은 하지 않았습니다. `integration_test/att_104/`에는 공통 문서 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다.
 
 | 한 일 | 결과 |
 |---|---|
@@ -83,16 +85,16 @@ Flutter 앱의 E2E 테스트를 iOS 시뮬레이터로 돌릴 때 따라 하는 
 
 ## 3. 앱에 한 번 하는 설정
 
-### 3-1. 공통 단계 (README 그대로)
+### 3-1. 공통 단계 (공통 문서 그대로)
 
-아래는 모든 플랫폼이 같습니다. README를 따릅니다.
+아래는 모든 플랫폼이 같습니다. 공통 문서를 따릅니다.
 
-1. [서브모듈을 태그로 고정](../../README.md#처음-한-번-이-저장소-넣기)
-2. [`pubspec.yaml`에 `dio`, `integration_test`, `mock_server_flutter` 넣기](../../README.md#처음-한-번-이-저장소-넣기)
-3. [`analysis_options.yaml`에 `tool/mock-server/**` 빼기](../../README.md#처음-한-번-이-저장소-넣기)
-4. [목 폴더 `e2e/mocks/` 만들기](../../README.md#처음-한-번-이-저장소-넣기)
-5. [Dio를 밖에서 넣을 수 있게 하기](../../README.md#앱-쪽에-한-번-해-두는-것)
-6. [`integration_test/support/app.dart`의 `pumpApp`과 테스트 파일](../../README.md#테스트-쓰기)
+1. [서브모듈을 태그로 고정](README.md#처음-한-번-이-저장소-넣기)
+2. [`pubspec.yaml`에 `dio`, `integration_test`, `mock_server_flutter` 넣기](README.md#처음-한-번-이-저장소-넣기)
+3. [`analysis_options.yaml`에 `tool/mock-server/**` 빼기](README.md#처음-한-번-이-저장소-넣기)
+4. [목 폴더 `e2e/mocks/` 만들기](README.md#처음-한-번-이-저장소-넣기)
+5. [Dio를 밖에서 넣을 수 있게 하기](README.md#앱-쪽에-한-번-해-두는-것)
+6. [`integration_test/support/app.dart`의 `pumpApp`과 테스트 파일](README.md#테스트-쓰기)
 
 iOS에서 다르거나 덧붙일 점:
 
@@ -220,7 +222,7 @@ dart run mock_server_client:check_e2e_mocks
 # ok
 ```
 
-목 폴더와 테스트가 맞지 않으면 여기서 멈춥니다. 시뮬레이터를 켜기 전에 돌립니다. 검사 항목은 [README의 기기 없이 검사](../../README.md#기기-없이-검사)에 있습니다.
+목 폴더와 테스트가 맞지 않으면 여기서 멈춥니다. 시뮬레이터를 켜기 전에 돌립니다. 검사 항목은 [공통 문서의 기기 없이 검사](README.md#기기-없이-검사)에 있습니다.
 
 ### 4-2. 시뮬레이터 찾고 켜기
 
@@ -409,7 +411,7 @@ flutter-e2e: DEVICE=ADC1138F-9DC8-4244-8208-FFA4015FCD11 시뮬레이터가 켜�
 
 모두 이 Mac에서 실제로 본 출력입니다. `flutter-e2e: DEVICE …`, `flutter-e2e: 켜진 …` 줄은 지금 스크립트로 받았고(종료 코드 2), 나머지는 `v0.1.0` 때 받았습니다. 표시한 한 줄은 스크립트 코드에서 옮겼습니다.
 
-`목 서버에 닿지 않음` 오류에는 지금 클라이언트가 둘째 줄 `힌트: …`를 붙입니다. 아래 인용은 힌트가 생기기 전에 받은 것이라 첫 줄만 있습니다. 힌트의 내용은 [README의 테스트 쓰기](../../README.md#테스트-쓰기)에 있습니다.
+`목 서버에 닿지 않음` 오류에는 지금 클라이언트가 둘째 줄 `힌트: …`를 붙입니다. 아래 인용은 힌트가 생기기 전에 받은 것이라 첫 줄만 있습니다. 힌트의 내용은 [공통 문서의 테스트 쓰기](README.md#테스트-쓰기)에 있습니다.
 
 | 증상 | 원인 | 고치기 |
 |---|---|---|
@@ -424,7 +426,7 @@ flutter-e2e: DEVICE=ADC1138F-9DC8-4244-8208-FFA4015FCD11 시뮬레이터가 켜�
 | `NSErrorClientException: The request timed out. [domain=NSURLErrorDomain, code=-1001]` (Mac의 LAN IP로 요청) | 이 Mac에서는 Mac 자신의 `curl`도 LAN IP로 시간 초과였고 macOS 방화벽이 켜져 있었음. 정확한 원인은 **확인하지 않음** | 시뮬레이터에서는 `127.0.0.1`을 씁니다 |
 | `Profile mode is not supported for simulators.` | 시뮬레이터로 profile 빌드를 함 | 시뮬레이터 E2E는 Debug로 돕니다. 따로 할 일 없음 |
 
-스크립트 자체의 설정 오류(종료 코드 2)와 모든 플랫폼에 공통인 실수는 [README의 실행](../../README.md#실행) 절에 있습니다.
+스크립트 자체의 설정 오류(종료 코드 2)와 모든 플랫폼에 공통인 실수는 [공통 문서의 실행](README.md#실행) 절에 있습니다.
 
 ## 7. 한계
 
@@ -433,8 +435,8 @@ flutter-e2e: DEVICE=ADC1138F-9DC8-4244-8208-FFA4015FCD11 시뮬레이터가 켜�
   - Android의 `adb reverse`처럼 기기에서 Mac으로 포트를 돌려주는 기본 도구가 없습니다.
   - Mac의 LAN IP로 붙이려면 여러 가지가 겹칩니다. 기기와 Mac이 같은 망에 있어야 하고, Mac 방화벽이 Python으로 들어오는 연결을 허용해야 합니다(이 Mac에서는 LAN IP가 시간 초과였습니다). URLSession 계열은 LAN IP에 대한 ATS 예외가 필요하고, 앱이 로컬 네트워크에 접근할 때 iOS가 권한을 묻습니다. 테스트가 이 권한 창을 누를 수 없습니다.
   - `flutter test -d <실기기>`는 코드 서명이 필요합니다.
-  - 대안: E2E는 시뮬레이터로 돌립니다. 실기기에서만 확인할 것은 앱 테스트 안의 in-process Fake로 응답을 주는 방법이 있습니다([README의 못 하는 것](../../README.md#못-하는-것)).
-- **클라우드 기기 팜(Firebase Test Lab 등)도 다루지 않습니다.** 실기기와 같은 이유입니다([README의 한계](../../README.md#한계)).
+  - 대안: E2E는 시뮬레이터로 돌립니다. 실기기에서만 확인할 것은 앱 테스트 안의 in-process Fake로 응답을 주는 방법이 있습니다([저장소 README의 못 하는 것](../../README.md#못-하는-것)).
+- **클라우드 기기 팜(Firebase Test Lab 등)도 다루지 않습니다.** 실기기와 같은 이유입니다([공통 문서의 한계](README.md#한계)).
 - **확인한 런타임은 iOS 27.2 하나입니다.** 다른 런타임에서 ATS가 루프백을 막는지는 **확인하지 않음**입니다. 막히면 [3-3](#3-3-선택-urlsession-계열-클라이언트-ats-예외-debug만)의 방법을 씁니다.
 - **인터셉터를 거치지 않는 요청은 테스트가 못 잡습니다.** `Image.network`, WebView, 네이티브 SDK의 요청이 그렇습니다. 스크립트의 서버 로그 검사가 잡고, `E2E_STRICT_LOG=1`일 때만 실패로 칩니다.
-- **같은 시뮬레이터에서 두 실행을 동시에 돌리지 않습니다.** 앱 설치와 실행이 부딪힐 수 있습니다(README의 한계). 병렬로 돌리려면 시뮬레이터를 나누거나 CI 잡을 나눕니다. 이 Mac에서 동시 실행은 **확인하지 않음**입니다.
+- **같은 시뮬레이터에서 두 실행을 동시에 돌리지 않습니다.** 앱 설치와 실행이 부딪힐 수 있습니다(공통 문서의 한계). 병렬로 돌리려면 시뮬레이터를 나누거나 CI 잡을 나눕니다. 이 Mac에서 동시 실행은 **확인하지 않음**입니다.

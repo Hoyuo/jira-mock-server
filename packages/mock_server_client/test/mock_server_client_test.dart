@@ -192,7 +192,7 @@ void main() {
     }
 
     test('errno 1(Operation not permitted)이면 macOS entitlements 힌트', () async {
-      // docs/platforms/macos.md 의 실제 오류 문구
+      // docs/flutter/macos.md 의 실제 오류 문구
       final msg = await failWith(
           'http://127.0.0.1:55290',
           'SocketException: Connection failed (OS Error: Operation not '

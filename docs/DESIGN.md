@@ -1,6 +1,6 @@
 # jira-mock-server 설계
 
-이 문서는 `server.py`가 무엇을 하고, 어떻게 동작하며, 왜 그렇게 만들었는지 적는다. 응답 파일을 쓰는 법과 앱 연결, Bruno 사용법은 [README](../README.md)에 있고, 지금 구현이 이 설계와 어긋나는 곳(결함)과 고칠 순서는 [KNOWN-ISSUES](KNOWN-ISSUES.md)에 있다. 이 문서에서 A·B·C로 시작하는 ID는 KNOWN-ISSUES의 결함이고, L은 §1.3의 한계, D는 §10의 설계 결정이다.
+이 문서는 `server.py`가 무엇을 하고, 어떻게 동작하며, 왜 그렇게 만들었는지 적는다. 응답 파일을 쓰는 법과 앱 연결, Bruno 사용법은 [README](../README.md)에, Flutter 앱 E2E는 [docs/flutter/README.md](flutter/README.md)에 있고, 지금 구현이 이 설계와 어긋나는 곳(결함)과 고칠 순서는 [KNOWN-ISSUES](KNOWN-ISSUES.md)에 있다. 이 문서에서 A·B·C로 시작하는 ID는 KNOWN-ISSUES의 결함이고, L은 §1.3의 한계, D는 §10의 설계 결정이다.
 
 ## 1. 목적과 범위
 
@@ -50,7 +50,7 @@ Android, iOS, 웹 앱의 E2E 테스트에는 정해진 응답을 주는 서버�
 - **L6. `_sequence`와 시나리오는 티켓 단위다(D11, D15).** 같은 티켓으로 여러 기기나 테스트가 동시에 붙으면 `_sequence` 순서가 섞이고, 한쪽이 바꾼 시나리오를 다른 쪽도 받는다. Android와 iOS의 E2E가 같은 티켓으로 함께 돌 때가 그렇다. 기기마다 다른 티켓을 쓰면 섞이지 않는다.
 - **L7. 본문 비교의 범위.** multipart는 필드 단위로 비교할 수 없고 배열은 일부만 맞출 수 없다.
 - **L8. `_mock.file`은 Range를 지원하지 않는다.** 구간 요청이 필요한 동영상 재생에는 쓸 수 없다.
-- **L9. HTTP만 지원한다.** Android 9 이상은 평문 HTTP를 기본으로 막으므로 앱에 예외 설정(네트워크 보안 설정의 `domain-config`)이 필요하다. Android 17(API 37) 이상은 `localhost`·`127.0.0.1`만 따로 설정 없이 허용하고, 에뮬레이터의 `10.0.2.2`는 여전히 설정이 필요하다. iOS의 ATS는 URLSession 계열 클라이언트(`cupertino_http` 등)에만 걸리고 Dio 기본 어댑터(dart:io)에는 걸리지 않는다. iOS 27.2 시뮬레이터에서 `cupertino_http`는 ATS 설정 없이 `127.0.0.1`과 `localhost`에 붙었고, 루프백이 아닌 평문 HTTP 주소는 `code=-1022`로 막혔으며 `NSAllowsLocalNetworking`을 넣어도 그대로였다. 다른 iOS 런타임은 확인하지 않음이다. 앱 쪽 설정과 각 OS에서 실제로 확인한 동작은 OS별 문서([Android](platforms/android.md#android-전용-평문-http-허용-debugprofile만), [iOS](platforms/ios.md#3-3-선택-urlsession-계열-클라이언트-ats-예외-debug만), [macOS](platforms/macos.md#3-2-macos-debugprofileentitlements에-네트워크-클라이언트-권한))에 있다. 목록은 [README의 OS별 안내](../README.md#os별-안내)에 있다.
+- **L9. HTTP만 지원한다.** Android 9 이상은 평문 HTTP를 기본으로 막으므로 앱에 예외 설정(네트워크 보안 설정의 `domain-config`)이 필요하다. Android 17(API 37) 이상은 `localhost`·`127.0.0.1`만 따로 설정 없이 허용하고, 에뮬레이터의 `10.0.2.2`는 여전히 설정이 필요하다. iOS의 ATS는 URLSession 계열 클라이언트(`cupertino_http` 등)에만 걸리고 Dio 기본 어댑터(dart:io)에는 걸리지 않는다. iOS 27.2 시뮬레이터에서 `cupertino_http`는 ATS 설정 없이 `127.0.0.1`과 `localhost`에 붙었고, 루프백이 아닌 평문 HTTP 주소는 `code=-1022`로 막혔으며 `NSAllowsLocalNetworking`을 넣어도 그대로였다. 다른 iOS 런타임은 확인하지 않음이다. 앱 쪽 설정과 각 OS에서 실제로 확인한 동작은 Flutter OS별 문서([Android](flutter/android.md#android-전용-평문-http-허용-debugprofile만), [iOS](flutter/ios.md#3-3-선택-urlsession-계열-클라이언트-ats-예외-debug만), [macOS](flutter/macos.md#3-2-macos-debugprofileentitlements에-네트워크-클라이언트-권한))에 있다. 목록은 [Flutter 공통 문서의 OS별 안내](flutter/README.md#os별-안내)에, 네이티브 앱에 대한 안내는 [README의 앱에서 직접 붙이기](../README.md#앱에서-직접-붙이기-손으로-실행할-때)에 있다.
 - **L10. 루트 경로에는 응답을 둘 수 없다(D2).** `<endpoint>.<METHOD>.json`에서 endpoint가 비면 파일 이름이 없다. `GET /`는 항상 "없음"(200 `{}`)이다.
 
 ## 2. 용어
@@ -89,10 +89,10 @@ Android, iOS, 웹 앱의 E2E 테스트에는 정해진 응답을 주는 서버�
 | `test_server.py` | 실제 소켓으로 요청을 보내는 통합 테스트와 실행 스크립트 테스트 (§11) |
 | `mocks/` | 응답 파일. 저장소에 든 것은 샘플이다 |
 | `bruno/` | 샘플 `mocks/`에 요청을 보내 보는 Bruno 컬렉션. 쓰는 법은 [README의 Bruno 절](../README.md#bruno로-보내-보기) |
-| `docs/` | 이 문서와 KNOWN-ISSUES. `docs/platforms/`는 OS별 Flutter E2E 안내([Android](platforms/android.md), [iOS](platforms/ios.md), [macOS](platforms/macos.md), [웹](platforms/web.md)) |
+| `docs/` | 이 문서와 KNOWN-ISSUES. `docs/flutter/`는 Flutter 앱 E2E 안내: [공통 단계](flutter/README.md)와 OS별 문서([Android](flutter/android.md), [iOS](flutter/ios.md), [macOS](flutter/macos.md), [웹](flutter/web.md)) |
 | `packages/mock_server_client/` | 순수 Dart 관리 API 클라이언트(`MockServer`)와 목 폴더 검사기(`check_e2e_mocks`). 검사기는 서버 규칙(`METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`)을 복사해 쓴다 |
-| `packages/mock_server_flutter/` | Flutter integration_test 접착 코드(`mockInterceptor`, `e2eTest`, `waitFor`). 쓰는 법은 [README의 Flutter 절](../README.md#flutter-앱에서-쓰기-e2e) |
-| `scripts/flutter-e2e.sh` | 앱 루트에서 그대로 부르는 실행 스크립트. 빌드 전에 기기를 확인하고, 빈 포트로 서버를 띄우고 `flutter test`를 돌린다. 웹은 chromedriver를 띄우고 `flutter drive`를 돌린다. macOS에서 테스트 파일이 둘 이상인 폴더와 모든 웹 실행은 테스트 파일을 묶는 진입 파일(웹은 드라이버 파일도)을 만들어 돌리고 끝나면 지운다. 쓰는 법은 [README의 실행](../README.md#실행) |
+| `packages/mock_server_flutter/` | Flutter integration_test 접착 코드(`mockInterceptor`, `e2eTest`, `waitFor`). 쓰는 법은 [Flutter 공통 문서](flutter/README.md) |
+| `scripts/flutter-e2e.sh` | 앱 루트에서 그대로 부르는 실행 스크립트. 빌드 전에 기기를 확인하고, 빈 포트로 서버를 띄우고 `flutter test`를 돌린다. 웹은 chromedriver를 띄우고 `flutter drive`를 돌린다. macOS에서 테스트 파일이 둘 이상인 폴더와 모든 웹 실행은 테스트 파일을 묶는 진입 파일(웹은 드라이버 파일도)을 만들어 돌리고 끝나면 지운다. 쓰는 법은 [Flutter 공통 문서의 실행](flutter/README.md#실행) |
 
 ### 3.2 `server.py`의 층
 
@@ -616,8 +616,8 @@ python3 -m unittest
 | 로그 바꾸기 | `make_handler` 안의 `log()`와 각 호출부, `quiet` 설정, §8.2. 표준 출력에는 `print` 대신 `say`로 쓴다 |
 | 테스트 추가 | `test_server.py`의 `MockServerTest`. 새 티켓 번호를 쓰고 `write`, `call`로 만든다(§11) |
 | 동작 변경 전반 | 이 문서의 해당 절과 README. 결함을 고치면 KNOWN-ISSUES에서 그 항목을 지운다 |
-| Dart 클라이언트, 검사기, Flutter 접착 코드 | `packages/` 아래 각 패키지와 그 테스트, README의 Flutter 절 |
-| 실행 스크립트 | `scripts/flutter-e2e.sh`, `test_server.py`의 `FlutterE2EScriptTest`, README의 Flutter 절(환경 변수, 종료 코드 표) |
+| Dart 클라이언트, 검사기, Flutter 접착 코드 | `packages/` 아래 각 패키지와 그 테스트, Flutter 공통 문서(`docs/flutter/README.md`) |
+| 실행 스크립트 | `scripts/flutter-e2e.sh`, `test_server.py`의 `FlutterE2EScriptTest`, Flutter 공통 문서(`docs/flutter/README.md`)의 실행 절(환경 변수, 종료 코드 표) |
 
 시나리오 동작을 바꿀 때 손댈 곳:
 
@@ -642,7 +642,7 @@ python3 -m unittest
 | `Server: jira-mock-server` 헤더(`server_version`) | `scripts/flutter-e2e.sh`의 서버 확인 |
 | `x-mock-file: none`, `x-mock-scenario` 헤더 | `MockServer.recordResponse`, `mockInterceptor` |
 | 관리 endpoint의 경로와 응답 JSON | `MockServer`의 `reset`, `scenario`, `currentScenario`, `routes` |
-| `MockServer` 연결 실패 메시지의 첫 줄 `목 서버에 닿지 않음: <baseUrl> (<오류>)` (`MockServer._send`) | `docs/platforms/`의 문제 해결 표가 그대로 인용한다. 원인 짐작은 둘째 줄 `힌트: …`에 붙인다(`MockServer._connectionHint`: errno 1이면 macOS entitlements, 호스트가 `10.0.2.2`면 에뮬레이터 전용 주소, 루프백에서 refused·헤더 전 닫힘·reset이면 서버 없음 또는 `adb reverse` 없음). 웹에서도 돌아야 해서 예외 타입이 아니라 오류 문자열로 고른다 |
+| `MockServer` 연결 실패 메시지의 첫 줄 `목 서버에 닿지 않음: <baseUrl> (<오류>)` (`MockServer._send`) | `docs/flutter/`의 OS별 문서의 문제 해결 표가 그대로 인용한다. 원인 짐작은 둘째 줄 `힌트: …`에 붙인다(`MockServer._connectionHint`: errno 1이면 macOS entitlements, 호스트가 `10.0.2.2`면 에뮬레이터 전용 주소, 루프백에서 refused·헤더 전 닫힘·reset이면 서버 없음 또는 `adb reverse` 없음). 웹에서도 돌아야 해서 예외 타입이 아니라 오류 문자열로 고른다 |
 | CORS의 `Origin` 되돌려 주기와 `allow-credentials` (`cors_headers`) | 쿠키나 `withCredentials`로 부르는 웹 앱 |
 | `METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE` | 검사기의 복사본(`lib/src/check.dart`)과 `ticketPattern`. `server_sync_test`가 어긋남을 잡는다 |
 | 환경 변수 `PORT`, `MOCKS_DIR`, `TICKET_HEADER` | `scripts/flutter-e2e.sh` |

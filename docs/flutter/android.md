@@ -1,10 +1,12 @@
-# Android에서 Flutter E2E 돌리기
+# Flutter 앱: Android
+
+> 이 문서는 **Flutter 앱**(Dart 코드, Dio, `integration_test`, `scripts/flutter-e2e.sh`)을 Android에서 돌리는 방법입니다. 네이티브 Android 앱(Kotlin/Java)은 연동 방법(Dart 패키지, 실행 스크립트)이 다르므로 [저장소 README의 앱 종류별 연동](../../README.md#앱-종류별-연동)을 봅니다. 이 문서에서는 평문 HTTP 설정(3장)만 같이 씁니다.
 
 Flutter 앱의 integration_test를 Android 에뮬레이터나 USB 기기에서 이 목 서버에 붙여 돌리는 방법입니다.
-이 문서 하나만 따라 하면 되도록 Android에 필요한 것을 모두 적었습니다. 모든 플랫폼에 같은 단계는 [README](../../README.md#flutter-앱에서-쓰기-e2e)로 링크만 겁니다.
+이 문서 하나만 따라 하면 되도록 Android에 필요한 것을 모두 적었습니다. 모든 플랫폼에 같은 단계는 [Flutter 공통 문서](README.md)(아래에서 "공통 문서")로 링크만 겁니다.
 
 인용한 출력에서 앱 경로는 `<앱>`으로 바꿔 적었습니다. 직접 돌려 보지 않은 것은 **확인하지 않음**으로 표시했습니다.
-다른 OS 문서는 [README의 OS별 안내](../../README.md#os별-안내)에 있습니다.
+다른 OS 문서는 [공통 문서의 OS별 안내](README.md#os별-안내)에 있습니다.
 
 ## 1. 한눈에
 
@@ -35,15 +37,15 @@ Flutter 앱의 integration_test를 Android 에뮬레이터나 USB 기기에서 �
 | 빌드 도구 | Gradle 9.3.1, Android Gradle Plugin 9.1.0, JDK 21 (`flutter doctor -v`의 Java), build-tools 37.0.0 |
 | Python | 3.15.2 |
 
-- `flutter create --platforms=android`로 새 앱을 만들고, 이 저장소를 `tool/mock-server`에 넣고, README와 이 문서대로 설정했습니다. 그 앱에서 아래를 직접 돌렸습니다.
-- 테스트 파일은 README 예시의 테스트 2개에 확인용 테스트 1개(`모든 요청에 티켓 헤더가 붙는다`)를 더한 것입니다. 그래서 이 문서의 출력은 `+3`으로 끝납니다. README 예시 그대로면 `+2`로 끝납니다.
+- `flutter create --platforms=android`로 새 앱을 만들고, 이 저장소를 `tool/mock-server`에 넣고, 공통 문서와 이 문서대로 설정했습니다. 그 앱에서 아래를 직접 돌렸습니다.
+- 테스트 파일은 공통 문서 예시의 테스트 2개에 확인용 테스트 1개(`모든 요청에 티켓 헤더가 붙는다`)를 더한 것입니다. 그래서 이 문서의 출력은 `+3`으로 끝납니다. 공통 문서 예시 그대로면 `+2`로 끝납니다.
 - 스크립트로 전체 실행, 테스트 하나만 실행, 스크립트 없이 `adb reverse`로 실행, 스크립트 없이 `10.0.2.2`로 실행: 모두 통과.
 - 일부러 틀리게 해서 오류 문구를 받아 본 것: `adb reverse` 없음, `adb reverse`만 있고 서버 없음, 틀린 `DEVICE`, 기기 둘에 `DEVICE` 없음, 평문 HTTP 설정 없음(WebView와 네이티브 HTTP), 매니페스트 병합 충돌, `adb` 없음.
 - USB 실기기, CI, API 37 기기는 돌려 보지 않았습니다(확인하지 않음).
 
 **지금 스크립트로 한 것** (2026-12-02)
 
-환경: Flutter 3.47.9 (stable, Dart 3.13.7), `emulator-5554`(Android 16, API 36). `flutter create --platforms=android`로 새 앱을 만들고, 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 README와 이 문서의 3장대로 설정했습니다. `integration_test/att_104/`에는 README 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다. 앱 저장소에 실행 스크립트, 진입 파일, `test_driver` 파일은 두지 않았습니다.
+환경: Flutter 3.47.9 (stable, Dart 3.13.7), `emulator-5554`(Android 16, API 36). `flutter create --platforms=android`로 새 앱을 만들고, 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 공통 문서와 이 문서의 3장대로 설정했습니다. `integration_test/att_104/`에는 공통 문서 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다. 앱 저장소에 실행 스크립트, 진입 파일, `test_driver` 파일은 두지 않았습니다.
 
 | 한 일 | 결과 |
 |---|---|
@@ -65,10 +67,10 @@ Flutter 앱의 integration_test를 Android 에뮬레이터나 USB 기기에서 �
 
 | 도구 | 확인한 버전 | 확인하는 명령 |
 |---|---|---|
-| Flutter | 3.47.9 (README 최소 3.22) | `flutter --version` |
+| Flutter | 3.47.9 (공통 문서 최소 3.22) | `flutter --version` |
 | Android SDK, 에뮬레이터, JDK | 위 표 | `flutter doctor -v`의 `Android toolchain` 항목이 `[✓]` |
 | adb (platform-tools) | 1.0.41 | `adb version`. 스크립트는 PATH의 `adb`를 부른다 |
-| Python | 3.15.2 (README 최소 3.8) | `python3 --version` |
+| Python | 3.15.2 (공통 문서 최소 3.8) | `python3 --version` |
 | curl | macOS 기본 | `curl --version` |
 | 에뮬레이터 이미지 | API 36 `arm64-v8a` | `flutter emulators`, `adb devices -l` |
 
@@ -87,13 +89,13 @@ Flutter 앱의 integration_test를 Android 에뮬레이터나 USB 기기에서 �
 
 ## 3. 앱에 한 번 하는 설정
 
-### 모든 플랫폼에 같은 단계 (README)
+### 모든 플랫폼에 같은 단계 (공통 문서)
 
-아래는 README를 그대로 따릅니다. Android라서 다른 점은 없습니다.
+아래는 공통 문서를 그대로 따릅니다. Android라서 다른 점은 없습니다.
 
-1. 서브모듈 넣기, `pubspec.yaml`, `analysis_options.yaml`, 목 폴더: [README의 처음 한 번](../../README.md#처음-한-번-이-저장소-넣기)
-2. Dio를 밖에서 넣을 수 있게 하기: [README의 앱 쪽에 한 번 해 두는 것](../../README.md#앱-쪽에-한-번-해-두는-것) 첫 단락
-3. `integration_test/support/app.dart`의 `pumpApp`과 테스트 파일: [README의 테스트 쓰기](../../README.md#테스트-쓰기)
+1. 서브모듈 넣기, `pubspec.yaml`, `analysis_options.yaml`, 목 폴더: [공통 문서의 처음 한 번](README.md#처음-한-번-이-저장소-넣기)
+2. Dio를 밖에서 넣을 수 있게 하기: [공통 문서의 앱 쪽에 한 번 해 두는 것](README.md#앱-쪽에-한-번-해-두는-것) 첫 단락
+3. `integration_test/support/app.dart`의 `pumpApp`과 테스트 파일: [공통 문서의 테스트 쓰기](README.md#테스트-쓰기)
 
 Android에서 주의할 점:
 
@@ -360,7 +362,7 @@ flutter test integration_test/att_104 -d emulator-5554 --dart-define=MOCK_BASE_U
 - `adb devices`에 `device` 상태인 기기가 둘 이상이면 `DEVICE`가 꼭 있어야 합니다. 없으면 스크립트가 빌드 전에 목록을 찍고 종료 코드 2로 멈춥니다(아래 문제 해결).
 - 기기마다 따로 실행하면 실행마다 서버와 포트가 따로 뜨고 `adb reverse`도 그 기기에만 겁니다. 두 기기에서 동시에 돌리는 것은 이 Mac에서 확인하지 않았습니다.
 - 스크립트는 실행마다 서버를 새로 띄우므로, 같은 티켓으로 두 기기에서 따로 실행해도 시나리오가 섞이지 않을 것입니다(스크립트 코드 기준, 확인하지 않음). 서버 하나를 같이 쓰면 섞입니다([docs/DESIGN.md](../DESIGN.md)의 L6).
-- 같은 기기에서 두 실행을 동시에 돌리지 않습니다. 앱 설치와 실행이 부딪힐 수 있습니다(README의 한계. 확인하지 않음).
+- 같은 기기에서 두 실행을 동시에 돌리지 않습니다. 앱 설치와 실행이 부딪힐 수 있습니다(공통 문서의 한계. 확인하지 않음).
 
 ## 5. CI
 
@@ -419,7 +421,7 @@ jobs:
 
 아래 문구는 모두 이 Mac에서 일부러 틀리게 해서 받은 것입니다. 포트 숫자는 실행마다 다릅니다. `flutter-e2e: DEVICE …`, `flutter-e2e: adb 에 …` 줄은 지금 스크립트로, 나머지는 `v0.1.0` 때 받았습니다.
 
-`목 서버에 닿지 않음` 오류에는 지금 클라이언트가 둘째 줄 `힌트: …`를 붙입니다. 아래 두 줄은 힌트가 생기기 전에 받은 것이라 첫 줄만 있습니다. 힌트의 내용은 [README의 테스트 쓰기](../../README.md#테스트-쓰기)에 있습니다.
+`목 서버에 닿지 않음` 오류에는 지금 클라이언트가 둘째 줄 `힌트: …`를 붙입니다. 아래 두 줄은 힌트가 생기기 전에 받은 것이라 첫 줄만 있습니다. 힌트의 내용은 [공통 문서의 테스트 쓰기](README.md#테스트-쓰기)에 있습니다.
 
 | 증상 (실제 문구) | 원인 | 고치는 법 |
 |---|---|---|
@@ -453,4 +455,4 @@ jobs:
 - **release 빌드에서는 돌리지 않습니다.** 평문 HTTP 설정이 debug·profile에만 있고, `flutter test`는 debug APK를 만듭니다.
 - **인터셉터를 거치지 않는 요청은 `e2eTest`가 못 잡습니다.** WebView, 네이티브 SDK, `Image.network`가 그렇습니다. 스크립트의 서버 로그 검사가 잡고, `E2E_STRICT_LOG=1`일 때만 실패로 칩니다. 이 검사는 `allowMissing`을 모릅니다.
 - **앱 쪽 상태는 앱이 초기화합니다.** 서버는 티켓의 시나리오와 `_sequence`만 되돌립니다. 같은 기기에 앱이 그대로 남으므로 토큰, 로컬 DB, SharedPreferences는 `pumpApp`이나 테스트에서 직접 비웁니다.
-- 그 밖의 공통 한계는 [README의 한계](../../README.md#한계)에 있습니다.
+- 그 밖의 공통 한계는 [공통 문서의 한계](README.md#한계)에 있습니다.

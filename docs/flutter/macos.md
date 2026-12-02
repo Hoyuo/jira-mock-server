@@ -1,8 +1,10 @@
-# macOS 데스크톱에서 Flutter E2E 돌리기
+# Flutter 앱: macOS 데스크톱
+
+> 이 문서는 **Flutter 앱**(Dart 코드, Dio, `integration_test`, `scripts/flutter-e2e.sh`)을 macOS 데스크톱 앱으로 돌리는 방법입니다. Flutter가 아닌 macOS 앱은 이 문서의 대상이 아닙니다. [저장소 README의 앱 종류별 연동](../../README.md#앱-종류별-연동)을 봅니다.
 
 Flutter 앱의 E2E 테스트를 macOS 데스크톱 앱(`-d macos`)으로 돌릴 때 따라 하는 문서입니다.
-여러 플랫폼이 같이 쓰는 단계는 [README](../../README.md#flutter-앱에서-쓰기-e2e)로 링크하고, 여기에는 macOS에서 다른 점만 자세히 씁니다.
-다른 OS 문서는 [README의 OS별 안내](../../README.md#os별-안내)에 있습니다.
+여러 플랫폼이 같이 쓰는 단계는 [Flutter 공통 문서](README.md)(아래에서 "공통 문서")로 링크하고, 여기에는 macOS에서 다른 점만 자세히 씁니다.
+다른 OS 문서는 [공통 문서의 OS별 안내](README.md#os별-안내)에 있습니다.
 
 ## 1. 한눈에
 
@@ -23,7 +25,7 @@ Flutter 앱의 E2E 테스트를 macOS 데스크톱 앱(`-d macos`)으로 돌릴 
 
 | 한 일 | 결과 |
 |---|---|
-| `flutter create --platforms=macos`로 새 앱을 만들고 README와 이 문서대로 설정. 테스트 파일은 README 예시 그대로, `pumpApp`은 README의 `App(dio:)` 꼴, 앱 화면(`lib/main.dart`)과 목 JSON은 README의 ATT-104 예시에 맞춰 만든 것을 씀 | `flutter analyze` 문제 없음, `check_e2e_mocks` `ok` |
+| `flutter create --platforms=macos`로 새 앱을 만들고 공통 문서와 이 문서대로 설정. 테스트 파일은 공통 문서 예시 그대로, `pumpApp`은 공통 문서의 `App(dio:)` 꼴, 앱 화면(`lib/main.dart`)과 목 JSON은 공통 문서의 ATT-104 예시에 맞춰 만든 것을 씀 | `flutter analyze` 문제 없음, `check_e2e_mocks` `ok` |
 | `network.client`를 `Release.entitlements`에만 넣고 실행 | 실패. 같은 `errno = 1` 오류 |
 | entitlement를 넣기 **전에** 스크립트로 실행 | 2개 모두 실패. 오류는 [6. 문제 해결](#6-문제-해결)에 그대로 옮김 |
 | entitlement를 넣은 뒤 스크립트로 `integration_test/att_104` 실행 | 2개 모두 통과, 종료 코드 0 |
@@ -33,8 +35,8 @@ Flutter 앱의 E2E 테스트를 macOS 데스크톱 앱(`-d macos`)으로 돌릴 
 | `att_104/`에 테스트 파일을 하나 더 두고(`clock_out_test.dart`를 복사한 `second_test.dart`) 경로 없이 실행 | 첫 파일은 2개 통과. 두 번째 파일은 `Unable to start the app on the device`로 실패, 종료 코드 1. 앱 복사본 셋에서 네 번 돌려 모두 같음 |
 | Debug·Profile·Release 빌드의 서명된 entitlement 확인(`codesign`) | Debug·Profile에만 `network.client`가 있음 |
 
-**지금 스크립트로 한 것.** 2026-12-02에 Flutter 3.47.9 (stable, Dart 3.13.7)로 `flutter create --platforms=macos my_app`을 해서 새 앱을 만들었습니다. 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 README와 이 문서의 3-2대로 설정했습니다. flutter가 PATH에 없어서 `FLUTTER=<flutter 경로>`로 돌렸습니다([2. 준비물](#2-준비물)).
-`integration_test/att_104/`에는 README 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다. 앱 저장소에 진입 파일은 두지 않았습니다.
+**지금 스크립트로 한 것.** 2026-12-02에 Flutter 3.47.9 (stable, Dart 3.13.7)로 `flutter create --platforms=macos my_app`을 해서 새 앱을 만들었습니다. 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 공통 문서와 이 문서의 3-2대로 설정했습니다. flutter가 PATH에 없어서 `FLUTTER=<flutter 경로>`로 돌렸습니다([2. 준비물](#2-준비물)).
+`integration_test/att_104/`에는 공통 문서 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다. 앱 저장소에 진입 파일은 두지 않았습니다.
 
 | 한 일 | 결과 |
 |---|---|
@@ -49,7 +51,7 @@ Flutter 앱의 E2E 테스트를 macOS 데스크톱 앱(`-d macos`)으로 돌릴 
 | 모든 실행이 끝난 뒤 | `tool/mock-server`의 파일 체크섬이 그대로. `integration_test/`에 `.flutter_e2e_*` 파일이 남지 않음 |
 
 - 바꾸기 전 스크립트로 같은 폴더를 돌리면 두 번째 파일에서 실패하는 것(위 `v0.1.0` 표)과, 실패하는 파일과 통과하는 파일이 든 폴더의 종료 코드는 이번에 다시 돌리지 않았습니다(**확인하지 않음**).
-- 가짜 flutter로 본 것: 진입 파일 내용과 `flutter test` 인자는 [README의 테스트 파일을 묶어 돌릴 때](../../README.md#테스트-파일을-묶어-돌릴-때-macos-웹)의 설명대로이고, 죽은 pid 이름으로 남은 진입 파일은 다음 실행이 지웠습니다. `kill -9` 뒤에 남은 진입 파일을 다음 실행이 지우는지와 TERM으로 멈췄을 때의 정리는 실제 빌드로는 **확인하지 않음**입니다.
+- 가짜 flutter로 본 것: 진입 파일 내용과 `flutter test` 인자는 [공통 문서의 테스트 파일을 묶어 돌릴 때](README.md#테스트-파일을-묶어-돌릴-때-macos-웹)의 설명대로이고, 죽은 pid 이름으로 남은 진입 파일은 다음 실행이 지웠습니다. `kill -9` 뒤에 남은 진입 파일을 다음 실행이 지우는지와 TERM으로 멈췄을 때의 정리는 실제 빌드로는 **확인하지 않음**입니다.
 - Profile·Release 빌드의 `codesign` 확인은 위 `v0.1.0` 결과입니다.
 - PATH의 `fvm flutter`로 넘어가는 경로와 GitHub Actions에서 CI 잡 실행은 **확인하지 않음**입니다.
 
@@ -72,16 +74,16 @@ Flutter 앱의 E2E 테스트를 macOS 데스크톱 앱(`-d macos`)으로 돌릴 
 
 ## 3. 앱에 한 번 하는 설정
 
-### 3-1. 공통 단계 (README 그대로)
+### 3-1. 공통 단계 (공통 문서 그대로)
 
-아래는 모든 플랫폼이 같습니다. README를 따릅니다.
+아래는 모든 플랫폼이 같습니다. 공통 문서를 따릅니다.
 
-1. [서브모듈을 태그로 고정](../../README.md#처음-한-번-이-저장소-넣기)
-2. [`pubspec.yaml`에 `dio`, `integration_test`, `mock_server_flutter` 넣기](../../README.md#처음-한-번-이-저장소-넣기)
-3. [`analysis_options.yaml`에 `tool/mock-server/**` 빼기](../../README.md#처음-한-번-이-저장소-넣기)
-4. [목 폴더 `e2e/mocks/` 만들기](../../README.md#처음-한-번-이-저장소-넣기)
-5. [Dio를 밖에서 넣을 수 있게 하기](../../README.md#앱-쪽에-한-번-해-두는-것)
-6. [`integration_test/support/app.dart`의 `pumpApp`과 테스트 파일](../../README.md#테스트-쓰기)
+1. [서브모듈을 태그로 고정](README.md#처음-한-번-이-저장소-넣기)
+2. [`pubspec.yaml`에 `dio`, `integration_test`, `mock_server_flutter` 넣기](README.md#처음-한-번-이-저장소-넣기)
+3. [`analysis_options.yaml`에 `tool/mock-server/**` 빼기](README.md#처음-한-번-이-저장소-넣기)
+4. [목 폴더 `e2e/mocks/` 만들기](README.md#처음-한-번-이-저장소-넣기)
+5. [Dio를 밖에서 넣을 수 있게 하기](README.md#앱-쪽에-한-번-해-두는-것)
+6. [`integration_test/support/app.dart`의 `pumpApp`과 테스트 파일](README.md#테스트-쓰기)
 
 macOS에서 다르거나 덧붙일 점:
 
@@ -196,7 +198,7 @@ codesign -d --entitlements - build/macos/Build/Products/Debug/my_app.app
 ### 3-3. 테스트 파일이 여럿일 때: 할 일 없음
 
 앱 저장소에 진입 파일을 두지 않습니다. 테스트 파일이 둘 이상인 폴더를 주거나 경로를 빼면 스크립트가 묶어 돌립니다.
-묶는 방식, 만드는 파일, 주의점(테스트 이름 앞의 파일 경로, 파일들이 앱 프로세스 하나를 같이 씀)은 [README의 테스트 파일을 묶어 돌릴 때](../../README.md#테스트-파일을-묶어-돌릴-때-macos-웹)에 있습니다.
+묶는 방식, 만드는 파일, 주의점(테스트 이름 앞의 파일 경로, 파일들이 앱 프로세스 하나를 같이 씀)은 [공통 문서의 테스트 파일을 묶어 돌릴 때](README.md#테스트-파일을-묶어-돌릴-때-macos-웹)에 있습니다.
 
 **왜 묶는가.**
 macOS에서 테스트 파일이 둘 이상인 폴더를 `flutter test`에 그대로 주면, 첫 파일은 통과하고 두 번째 파일에서 앱을 띄우지 못해 실패합니다.
@@ -222,7 +224,7 @@ Error waiting for a debug connection: The log reader stopped unexpectedly, or ne
 - `v0.1.0` 스크립트로 같은 두 파일을 iOS 시뮬레이터에서 경로 없이 돌린 실행은 6개 모두 통과했습니다. Android 에뮬레이터에서도 `integration_test` 아래 테스트 파일 두 개를 경로 없이 돌린 실행이 통과했습니다. 지금까지 본 것은 macOS에서만 생깁니다. 그래서 스크립트는 macOS만 묶습니다.
 - 원인은 확인하지 않았습니다. flutter 도구가 두 번째 파일을 위해 앱을 다시 띄우는 단계에서 실패합니다.
 - 스크립트 없이 `flutter test`를 부르면 묶어 주지 않으므로 이 실패가 그대로 납니다. 파일마다 `flutter test`를 따로 부르는 방법은 **확인하지 않음**입니다.
-- 스크립트를 `kill -9`로 끊으면 진입 파일이 `integration_test/`에 남습니다. 지우는 때와 `.gitignore`에 넣는 줄은 README의 같은 절에 있습니다.
+- 스크립트를 `kill -9`로 끊으면 진입 파일이 `integration_test/`에 남습니다. 지우는 때와 `.gitignore`에 넣는 줄은 공통 문서의 같은 절에 있습니다.
 
 ## 4. 실행
 
@@ -245,7 +247,7 @@ Error waiting for a debug connection: The log reader stopped unexpectedly, or ne
 dart run mock_server_client:check_e2e_mocks
 ```
 
-문제가 없으면 마지막 줄이 `ok`입니다. 자세한 검사 항목은 [README](../../README.md#기기-없이-검사)에 있습니다.
+문제가 없으면 마지막 줄이 `ok`입니다. 자세한 검사 항목은 [공통 문서](README.md#기기-없이-검사)에 있습니다.
 
 ### 스크립트로 전체 실행 (CI와 같은 명령)
 
@@ -279,7 +281,7 @@ flutter-e2e: 서버 로그 <앱>/build/mock-server.log
 - 테스트하는 동안 앱 창이 뜹니다.
 - **`Failed to foreground app; open returned 1`은 무시합니다.** 통과한 실행마다 찍혔습니다.
   flutter 도구가 앱에 붙은 뒤 창을 앞으로 가져오려고 `open <앱 번들>`을 부르고, 그것이 0이 아니면 이 줄을 찍습니다(`flutter_tools`의 `macos_device.dart`, `onAttached`). 테스트 결과와 관계없습니다. `open`이 왜 1을 돌려주는지는 확인하지 않았습니다.
-- 스크립트의 환경 변수와 종료 코드는 [README의 실행](../../README.md#실행)에 있습니다.
+- 스크립트의 환경 변수와 종료 코드는 [공통 문서의 실행](README.md#실행)에 있습니다.
 
 ### 한 폴더나 한 테스트만
 
@@ -346,7 +348,7 @@ Failed to foreground app; open returned 1
 ## 5. CI
 
 macOS 잡은 GitHub의 macOS 러너에서 돌립니다. 러너 자체가 테스트 기기라서 기기를 켜는 단계가 없습니다.
-아래는 macOS 잡 하나만 든 워크플로 파일입니다. 다른 OS의 잡도 돌리면 같은 파일의 `jobs:` 아래에 잡을 더합니다. 모든 잡이 같이 하는 것은 [README의 CI](../../README.md#ci-github-actions)에 있습니다.
+아래는 macOS 잡 하나만 든 워크플로 파일입니다. 다른 OS의 잡도 돌리면 같은 파일의 `jobs:` 아래에 잡을 더합니다. 모든 잡이 같이 하는 것은 [공통 문서의 CI](README.md#ci-github-actions)에 있습니다.
 
 **아래 잡은 GitHub Actions에서 실행해 보지 않았습니다(확인하지 않음).** `run:`의 `flutter pub get`과 `check_e2e_mocks`는 `v0.1.0` 확인 때, 스크립트 줄은 지금 스크립트로 이 Mac에서 같은 모양으로 돌려 통과했습니다([4](#스크립트로-전체-실행-ci와-같은-명령)).
 
@@ -389,7 +391,7 @@ jobs:
 - `Operation not permitted, errno = 1`: 샌드박스가 막았습니다. `network.client`가 없습니다.
 - `Connection refused, errno = 61`: 그 포트에 서버가 없습니다.
 
-지금 클라이언트는 이 메시지의 둘째 줄에 원인과 고칠 곳을 `힌트: …`로 붙입니다(`errno = 1`이면 entitlement, 루프백의 연결 거부면 서버나 포트). 아래 인용은 힌트 줄이 생기기 전에 받은 것이라 첫 줄만 있습니다. 힌트의 내용과 확인 범위는 [README의 테스트 쓰기](../../README.md#테스트-쓰기)에 있습니다.
+지금 클라이언트는 이 메시지의 둘째 줄에 원인과 고칠 곳을 `힌트: …`로 붙입니다(`errno = 1`이면 entitlement, 루프백의 연결 거부면 서버나 포트). 아래 인용은 힌트 줄이 생기기 전에 받은 것이라 첫 줄만 있습니다. 힌트의 내용과 확인 범위는 [공통 문서의 테스트 쓰기](README.md#테스트-쓰기)에 있습니다.
 
 ### 일부러 재현한 것: entitlement 없이 실행
 
@@ -440,16 +442,16 @@ When the exception was thrown, this was the stack:
 | `flutter-e2e: 목 폴더가 없음: e2e/nope (MOCKS_DIR 로 바꿀 수 있다)` (종료 코드 2) | `MOCKS_DIR`이 틀렸거나 `e2e/mocks/`가 없음 | 목 폴더를 만들거나 `MOCKS_DIR`을 고침 |
 
 표의 문구는 모두 이 Mac에서 직접 재현해서 옮겼습니다. `PLATFORM`, `DEVICE`, 빈 폴더 줄은 지금 스크립트로, 나머지는 `v0.1.0` 확인 때 받았습니다. `flutter`, `pubspec.yaml`, 목 폴더 문구는 스크립트에서 바뀌지 않았습니다.
-`IntegrationTestWidgetsFlutterBinding.ensureInitialized()`를 빠뜨린 경우, 빠진 목(`x-mock-file: none`)으로 실패하는 경우처럼 플랫폼과 관계없는 문제는 [README의 테스트 쓰기](../../README.md#테스트-쓰기)를 봅니다.
+`IntegrationTestWidgetsFlutterBinding.ensureInitialized()`를 빠뜨린 경우, 빠진 목(`x-mock-file: none`)으로 실패하는 경우처럼 플랫폼과 관계없는 문제는 [공통 문서의 테스트 쓰기](README.md#테스트-쓰기)를 봅니다.
 
 ## 7. 한계
 
-- **테스트 파일을 묶어 돌리면 앱 프로세스 하나를 같이 씁니다.** 파일마다 앱을 새로 띄우지 않으므로 전역 상태가 다음 파일로 이어집니다([README의 테스트 파일을 묶어 돌릴 때](../../README.md#테스트-파일을-묶어-돌릴-때-macos-웹)).
+- **테스트 파일을 묶어 돌리면 앱 프로세스 하나를 같이 씁니다.** 파일마다 앱을 새로 띄우지 않으므로 전역 상태가 다음 파일로 이어집니다([공통 문서의 테스트 파일을 묶어 돌릴 때](README.md#테스트-파일을-묶어-돌릴-때-macos-웹)).
 - **E2E는 Debug 빌드로만 돕니다.** `flutter test`에 `--release`, `--profile`이 없습니다. release 빌드의 네트워크 동작은 이 방법으로 확인하지 않습니다.
 - **Windows·Linux 데스크톱은 스크립트가 다루지 않습니다.** `PLATFORM`은 `android`, `ios`, `macos`, `web`만 받습니다.
   서버를 직접 띄우고 `flutter test -d windows --dart-define=MOCK_BASE_URL=http://127.0.0.1:<포트>`처럼 돌리는 방법이 있지만 **확인하지 않음**입니다.
-  Windows는 `:`가 들어간 목 파일 이름을 만들지 못합니다([README의 못 하는 것](../../README.md#못-하는-것)).
+  Windows는 `:`가 들어간 목 파일 이름을 만들지 못합니다([저장소 README의 못 하는 것](../../README.md#못-하는-것)).
 - **같은 Mac에서 두 실행을 동시에 돌리지 않습니다.** 둘 다 같은 기기(`macos`)에서 같은 앱을 빌드하고 띄웁니다. 서버, 포트, 진입 파일 이름은 실행마다 따로지만 앱 빌드와 실행이 부딪힐 수 있습니다(macOS에서 직접 확인하지 않음). 병렬로 돌리려면 CI 잡을 나눕니다.
 - **앱 데이터는 Mac에 남습니다.** 샌드박스 앱의 데이터는 `~/Library/Containers/<번들 ID>` 아래에 있습니다(예시 앱은 `~/Library/Containers/com.example.myApp`). 토큰, 로컬 DB 같은 앱 상태는 `pumpApp`이나 테스트에서 직접 비웁니다.
-- **인터셉터를 거치지 않는 요청**(`Image.network`, 네이티브 코드의 요청)은 테스트가 못 잡습니다. 스크립트의 서버 로그 검사와 `E2E_STRICT_LOG=1`로 잡습니다([README의 한계](../../README.md#한계)).
+- **인터셉터를 거치지 않는 요청**(`Image.network`, 네이티브 코드의 요청)은 테스트가 못 잡습니다. 스크립트의 서버 로그 검사와 `E2E_STRICT_LOG=1`로 잡습니다([공통 문서의 한계](README.md#한계)).
 - **웹(Chrome)은 [웹 문서](web.md)에 있습니다.** 같은 스크립트를 `PLATFORM=web`으로 부르고, 스크립트가 `flutter test` 대신 `flutter drive`를 돌립니다.

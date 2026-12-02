@@ -1,8 +1,10 @@
-# 웹(Chrome)에서 Flutter E2E 돌리기
+# Flutter 앱: 웹(Chrome)
+
+> 이 문서는 **Flutter 웹 앱**(Dart 코드, Dio, `integration_test`, `scripts/flutter-e2e.sh`)을 Chrome에서 돌리는 방법입니다. Flutter가 아닌 웹 앱(React 등)은 연동 방법이 다릅니다. [저장소 README의 앱 종류별 연동](../../README.md#앱-종류별-연동)을 봅니다.
 
 Flutter 웹 앱을 Chrome에서 이 목 서버에 붙일 때 따라 하는 문서입니다. 손으로 띄워 확인하는 법과 E2E 테스트를 돌리는 법을 함께 다룹니다.
-여러 플랫폼이 같이 쓰는 단계는 [README](../../README.md#flutter-앱에서-쓰기-e2e)로 링크합니다. 여기에는 웹에서 다른 점만 자세히 씁니다.
-다른 OS 문서는 [README의 OS별 안내](../../README.md#os별-안내)에 있습니다.
+여러 플랫폼이 같이 쓰는 단계는 [Flutter 공통 문서](README.md)(아래에서 "공통 문서")로 링크합니다. 여기에는 웹에서 다른 점만 자세히 씁니다.
+다른 OS 문서는 [공통 문서의 OS별 안내](README.md#os별-안내)에 있습니다.
 
 웹도 다른 OS와 같은 `scripts/flutter-e2e.sh`를 `PLATFORM=web`으로 부릅니다. 웹의 integration_test는 `flutter test`로 돌지 않고 `flutter drive`와 chromedriver로만 돌기 때문에, 스크립트가 웹에서는 chromedriver를 띄우고 `flutter drive`를 부릅니다. 앱 저장소에 둘 파일은 없습니다.
 
@@ -15,7 +17,7 @@ Flutter 웹 앱을 Chrome에서 이 목 서버에 붙일 때 따라 하는 문�
   - 손으로 확인할 때는 `flutter run -d web-server`로 띄우고 아무 Chrome 창에서 엽니다.
 - **앱 주소**: `http://127.0.0.1:<포트>`입니다.
   - 브라우저와 목 서버가 같은 컴퓨터에서 돕니다. 그래서 Android의 `adb reverse` 같은 일이 없습니다.
-  - 앱 페이지(`http://localhost:<웹 포트>`)와 목 서버는 포트가 달라서 origin이 다릅니다. 브라우저는 CORS 요청으로 보내고, 서버가 CORS를 허용합니다([README의 확인용 절](../../README.md#확인용)).
+  - 앱 페이지(`http://localhost:<웹 포트>`)와 목 서버는 포트가 달라서 origin이 다릅니다. 브라우저는 CORS 요청으로 보내고, 서버가 CORS를 허용합니다([저장소 README의 확인용 절](../../README.md#확인용)).
   - `localhost`도 이 Mac의 Chrome 157에서는 됐습니다. 그래도 `127.0.0.1`을 씁니다. 서버는 IPv4(`0.0.0.0`)로만 열리고, `curl -6 http://localhost:<포트>`는 실패했습니다.
 - **웹에서만 하는 설정**: 앱 저장소에는 없습니다. 테스트를 돌리는 컴퓨터에 Chrome과 같은 주 버전의 chromedriver를 받아 둡니다([2. 준비물](#chromedriver-받기)).
 - **스크립트가 실행하는 동안 만드는 파일**: 테스트 파일을 묶는 진입 파일과 `flutter drive`용 드라이버 파일입니다. 끝나면 지웁니다([3-2](#3-2-스크립트가-만드는-파일)).
@@ -25,8 +27,8 @@ Flutter 웹 앱을 Chrome에서 이 목 서버에 붙일 때 따라 하는 문�
 
 환경: macOS 27.2.1 (arm64), Flutter 3.47.9 (Dart 3.13.7), Google Chrome 157.0.8103.81, ChromeDriver 157.0.8103.81, Python 3.15.2.
 
-**지금 스크립트로 한 것.** 2026-12-02에 Flutter 3.47.9 (stable, Dart 3.13.7)로 `flutter create --platforms=web --project-name my_app`을 해서 새 앱을 만들었습니다. 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 README와 이 문서대로 설정했습니다. 기기는 `web-server`(스크립트 기본값), 브라우저는 Chrome 157.0.8103.81 headless입니다. chromedriver는 [2. 준비물](#chromedriver-받기)의 명령으로 앱 밖 폴더에 받아 `CHROMEDRIVER`로 넘겼습니다.
-`integration_test/att_104/`에는 README 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다. 앱 저장소에 실행 스크립트, 진입 파일, 드라이버 파일은 두지 않았습니다.
+**지금 스크립트로 한 것.** 2026-12-02에 Flutter 3.47.9 (stable, Dart 3.13.7)로 `flutter create --platforms=web --project-name my_app`을 해서 새 앱을 만들었습니다. 이 저장소의 작업 트리를 `tool/mock-server`에 복사해 `git init`과 커밋을 한 뒤 공통 문서와 이 문서대로 설정했습니다. 기기는 `web-server`(스크립트 기본값), 브라우저는 Chrome 157.0.8103.81 headless입니다. chromedriver는 [2. 준비물](#chromedriver-받기)의 명령으로 앱 밖 폴더에 받아 `CHROMEDRIVER`로 넘겼습니다.
+`integration_test/att_104/`에는 공통 문서 예시의 `clock_out_test.dart`(테스트 2개)와 확인용 `second_test.dart`(테스트 1개)를 두었습니다. 앱 저장소에 실행 스크립트, 진입 파일, 드라이버 파일은 두지 않았습니다.
 
 | 한 일 | 결과 |
 |---|---|
@@ -44,7 +46,7 @@ Flutter 웹 앱을 Chrome에서 이 목 서버에 붙일 때 따라 하는 문�
 
 | 한 일 | 결과 |
 |---|---|
-| `flutter create --platforms web`로 새 앱을 만들고 README대로 설정 | `flutter analyze` 문제 없음, `check_e2e_mocks` `ok` |
+| `flutter create --platforms web`로 새 앱을 만들고 공통 문서대로 설정 | `flutter analyze` 문제 없음, `check_e2e_mocks` `ok` |
 | `mock_server_flutter`(dio, flutter_test를 import)를 웹으로 컴파일 | 됨. debug(DDC)와 profile(dart2js) 모두 |
 | `flutter test`로 웹 기기에서 실행(`-d chrome`, `--platform chrome`) | 안 됨. `Web devices are not supported for integration tests yet.`, 종료 코드 1 |
 | `flutter drive -d web-server`로 하위 폴더의 테스트 파일을 **debug**로 바로 실행 | 컴파일 실패. `../support/app.dart`를 찾지 못함 |
@@ -57,7 +59,7 @@ Flutter 웹 앱을 Chrome에서 이 목 서버에 붙일 때 따라 하는 문�
 | `https://example.com` 페이지에서 목 서버로 `fetch` | `127.0.0.1`, `localhost`, LAN IP 모두 막힘 |
 | `flutter build web --release`와 `--profile`에 `MOCK_BASE_URL`을 넘기고 `main.dart.js` 검사 | release에는 목 주소 문자열이 없음, profile에는 있음 |
 
-**쿠키를 싣는 요청.** `v0.1.0` 서버에서는 `credentials: 'include'` 요청이 CORS 오류로 막혔습니다. 지금 서버는 `Origin`을 돌려주고 `Access-Control-Allow-Credentials: true`를 달아서, Chrome 157 headless에서 다른 포트의 페이지가 보낸 `fetch`(`credentials: 'include'`)와 XHR(`withCredentials`)이 200이었습니다. Flutter 앱(Dio의 `withCredentials`)으로는 **확인하지 않음**입니다. 동작과 대가는 [README의 확인용 절](../../README.md#확인용)과 [DESIGN §9](../DESIGN.md#9-보안-모델)에 있습니다.
+**쿠키를 싣는 요청.** `v0.1.0` 서버에서는 `credentials: 'include'` 요청이 CORS 오류로 막혔습니다. 지금 서버는 `Origin`을 돌려주고 `Access-Control-Allow-Credentials: true`를 달아서, Chrome 157 headless에서 다른 포트의 페이지가 보낸 `fetch`(`credentials: 'include'`)와 XHR(`withCredentials`)이 200이었습니다. Flutter 앱(Dio의 `withCredentials`)으로는 **확인하지 않음**입니다. 동작과 대가는 [저장소 README의 확인용 절](../../README.md#확인용)과 [DESIGN §9](../DESIGN.md#9-보안-모델)에 있습니다.
 
 **확인하지 않음**: GitHub Actions에서 CI 잡 실행, Firefox·Safari·Edge, 스크립트의 `DEVICE=chrome`, Linux에서 Chrome 찾기.
 
@@ -100,16 +102,16 @@ npx -y @puppeteer/browsers install chromedriver@157.0.8103.81
 
 ## 3. 앱에 한 번 하는 설정
 
-### 3-1. 공통 단계 (README 그대로)
+### 3-1. 공통 단계 (공통 문서 그대로)
 
-아래는 모든 플랫폼이 같습니다. README를 따릅니다.
+아래는 모든 플랫폼이 같습니다. 공통 문서를 따릅니다.
 
-1. [서브모듈을 태그로 고정](../../README.md#처음-한-번-이-저장소-넣기)
-2. [`pubspec.yaml`에 `dio`, `integration_test`, `mock_server_flutter` 넣기](../../README.md#처음-한-번-이-저장소-넣기)
-3. [`analysis_options.yaml`에 `tool/mock-server/**` 빼기](../../README.md#처음-한-번-이-저장소-넣기)
-4. [목 폴더 `e2e/mocks/` 만들기](../../README.md#처음-한-번-이-저장소-넣기)
-5. [Dio를 밖에서 넣을 수 있게 하기](../../README.md#앱-쪽에-한-번-해-두는-것)
-6. [`integration_test/support/app.dart`의 `pumpApp`과 테스트 파일](../../README.md#테스트-쓰기)
+1. [서브모듈을 태그로 고정](README.md#처음-한-번-이-저장소-넣기)
+2. [`pubspec.yaml`에 `dio`, `integration_test`, `mock_server_flutter` 넣기](README.md#처음-한-번-이-저장소-넣기)
+3. [`analysis_options.yaml`에 `tool/mock-server/**` 빼기](README.md#처음-한-번-이-저장소-넣기)
+4. [목 폴더 `e2e/mocks/` 만들기](README.md#처음-한-번-이-저장소-넣기)
+5. [Dio를 밖에서 넣을 수 있게 하기](README.md#앱-쪽에-한-번-해-두는-것)
+6. [`integration_test/support/app.dart`의 `pumpApp`과 테스트 파일](README.md#테스트-쓰기)
 
 웹에서 다른 점:
 
@@ -157,15 +159,15 @@ Future<void> main() => integrationDriver();
 - **웹 debug 빌드는 대상 파일의 폴더를 앱의 뿌리로 봅니다.** `integration_test/att_104/clock_out_test.dart`를 그대로 대상으로 주면 그 안의 `import '../support/app.dart'`를 찾지 못하고 컴파일이 실패합니다(오류는 [6. 문제 해결](#6-문제-해결)). 진입 파일을 `integration_test/` 바로 아래에 두면 `support/`가 뿌리 안에 들어와서 됩니다.
 - **`flutter drive`는 `--driver` 파일을 요구합니다.** 없으면 `Test file not found: test_driver/integration_test.dart`로 멈춥니다(`v0.1.0` 때 봄). 스크립트가 `build/` 아래에 만들어 넘기므로 앱 저장소에 `test_driver/`를 두지 않습니다.
 
-묶는 방식에서 나오는 주의점(테스트 파일들이 앱 하나를 같이 씀, `main()`은 `void main()`으로)과 강제 종료로 남은 파일 처리는 [README의 테스트 파일을 묶어 돌릴 때](../../README.md#테스트-파일을-묶어-돌릴-때-macos-웹)에 있습니다.
+묶는 방식에서 나오는 주의점(테스트 파일들이 앱 하나를 같이 씀, `main()`은 `void main()`으로)과 강제 종료로 남은 파일 처리는 [공통 문서의 테스트 파일을 묶어 돌릴 때](README.md#테스트-파일을-묶어-돌릴-때-macos-웹)에 있습니다.
 
 ### 3-3. (선택) 손으로 띄울 때 `lib/main.dart`
 
 E2E만 쓰면 필요 없습니다. `flutter run`으로 웹 앱을 띄워 목 서버를 보게 하려면 앱이 `--dart-define`을 읽게 합니다.
-README의 [앱에서 직접 붙이기](../../README.md#앱에서-직접-붙이기-손으로-실행할-때)와 같은 방식이고, release에서는 무시하도록 `kReleaseMode`로 막습니다.
+저장소 README의 [앱에서 직접 붙이기](../../README.md#앱에서-직접-붙이기-손으로-실행할-때)와 같은 방식이고, release에서는 무시하도록 `kReleaseMode`로 막습니다.
 
 ```dart
-// lib/main.dart (앞부분. App(dio:) 는 README 의 꼴)
+// lib/main.dart (앞부분. App(dio:) 는 공통 문서의 꼴)
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -249,7 +251,7 @@ flutter-e2e: 서버 로그 <앱>/build/mock-server.log
 - 종료 코드는 0이었습니다. 첫 줄의 진입 파일은 실행이 끝나면 지워집니다.
 - `The web-server device requires the Dart Debug Chrome extension …`는 flutter 도구의 안내이고 결과와 관계없습니다.
 - 통과해도 테스트 이름별 줄은 나오지 않습니다. 실패하면 `Failure in method: <테스트 이름>`과 예외 내용이 나오고 종료 코드는 1입니다.
-- 스크립트가 넘기는 `flutter drive` 인자 전체와 환경 변수는 [README의 실행](../../README.md#실행)에 있습니다.
+- 스크립트가 넘기는 `flutter drive` 인자 전체와 환경 변수는 [공통 문서의 실행](README.md#실행)에 있습니다.
 
 ### 한 파일만
 
@@ -377,7 +379,7 @@ jobs:
 
 ### 일부러 재현한 것: 하위 폴더의 테스트 파일을 debug로 바로 실행
 
-스크립트 없이 `flutter drive`를 부를 때 가장 먼저 부딪히는 실패입니다. `v0.1.0` 때 README의 폴더 구조(`integration_test/att_104/…`와 `integration_test/support/app.dart`)를 그대로 쓰고, 테스트 파일을 `flutter drive`의 대상으로 바로 줬습니다.
+스크립트 없이 `flutter drive`를 부를 때 가장 먼저 부딪히는 실패입니다. `v0.1.0` 때 저장소 README의 폴더 구조(`integration_test/att_104/…`와 `integration_test/support/app.dart`)를 그대로 쓰고, 테스트 파일을 `flutter drive`의 대상으로 바로 줬습니다.
 
 ```
 Launching integration_test/att_104/clock_out_test.dart on Web Server in debug mode...
@@ -412,7 +414,7 @@ allow 에 넣는다
 200 GET /notices ticket=ATT-104 -> (없음, {})
 ```
 
-마지막 줄은 서버 로그 검사가 찍은 것입니다. 지금 스크립트는 이 줄 뒤에 `flutter-e2e: 경고: 목 파일 없이 {} 를 받은 요청이 있음 (위 줄)`을 찍고, `E2E_STRICT_LOG=1`이면 종료 코드 3으로 끝납니다(README의 실행).
+마지막 줄은 서버 로그 검사가 찍은 것입니다. 지금 스크립트는 이 줄 뒤에 `flutter-e2e: 경고: 목 파일 없이 {} 를 받은 요청이 있음 (위 줄)`을 찍고, `E2E_STRICT_LOG=1`이면 종료 코드 3으로 끝납니다(공통 문서의 실행).
 
 ### 증상별 정리
 
@@ -431,7 +433,7 @@ allow 에 넣는다
 | `Error when reading 'org-dartlang-app:///support/app.dart': File not found`, `Failed to compile application.` | 스크립트 없이 하위 폴더의 테스트 파일을 debug로 바로 대상으로 줌 | 스크립트를 쓴다 |
 | `Unable to start a WebDriver session for web testing.`, `Make sure you have the correct WebDriver server (e.g. chromedriver) running at 4444.` | 스크립트 없이 돌리는데 chromedriver가 4444에 떠 있지 않음 | 스크립트를 쓴다. 스크립트가 chromedriver를 띄운다 |
 | `The following assertion was thrown running a test (but after the test had completed):` … `inTest is not true` | 앱이 보낸 요청의 응답이 오기 전에 테스트 본문이 끝남. 응답이 테스트가 끝난 뒤 화면을 바꿈. `pumpApp`만 부르고 아무것도 기다리지 않는 테스트에서 봄 | 본문 끝에서 `waitFor`로 화면이 바뀌기를 기다린다 |
-| `목 서버에 닿지 않음: http://127.0.0.1:59675 (ClientException: Failed to fetch, uri=http://127.0.0.1:59675/_mock/reset)` | `MOCK_BASE_URL`의 포트에 서버가 없음 | 스크립트를 쓰거나 서버 배너의 포트를 넘긴다. 웹에서는 CORS 거부도 같은 `Failed to fetch`로 보이므로 브라우저 콘솔도 본다. 이 오류에는 `힌트:` 줄이 붙지 않는다([README의 테스트 쓰기](../../README.md#테스트-쓰기)) |
+| `목 서버에 닿지 않음: http://127.0.0.1:59675 (ClientException: Failed to fetch, uri=http://127.0.0.1:59675/_mock/reset)` | `MOCK_BASE_URL`의 포트에 서버가 없음 | 스크립트를 쓰거나 서버 배너의 포트를 넘긴다. 웹에서는 CORS 거부도 같은 `Failed to fetch`로 보이므로 브라우저 콘솔도 본다. 이 오류에는 `힌트:` 줄이 붙지 않는다([공통 문서의 테스트 쓰기](README.md#테스트-쓰기)) |
 | `목 파일 없이 200 {} 를 받은 요청 1건:` | 그 요청의 목 파일이 없음 | 목 파일을 더하거나 `allowMissing`에 넣는다 |
 | `Waiting for connection from debug service on Chrome...`에서 멈춤 | `flutter drive -d chrome`. 이 Mac에서는 debug, profile 모두 5분 넘게 멈춤. 원인은 **확인하지 않음** | `DEVICE`를 빼서 `web-server`로 돌린다 |
 | 실패했는데 `Failure in method: <이름>`과 `end of failure 1`만 나오고 예외 내용이 없음 | `--profile`로 돌림 | `--profile`을 빼고 debug로 다시 돌린다 |
@@ -439,11 +441,11 @@ allow 에 넣는다
 | 브라우저 콘솔: ``… from origin 'https://example.com' has been blocked by CORS policy: Permission was denied for this request to access the `loopback` address space.`` | https로 배포된 페이지가 내 컴퓨터의 http 목 서버를 부름 | 앱을 내 컴퓨터에서 http로 띄운다([한계](#7-한계)) |
 | `localhost`로 붙는데 연결이 안 됨 | 서버는 IPv4로만 열림. `::1`로 가는 클라이언트는 실패(`curl -6`으로 확인). Chrome 157에서는 `localhost`도 됐음 | `127.0.0.1`을 쓴다 |
 
-모든 OS에 공통인 스크립트 오류(`PLATFORM` 없음, 목 폴더 없음 등)는 [README의 실행](../../README.md#실행)의 종료 코드 표에 있습니다.
+모든 OS에 공통인 스크립트 오류(`PLATFORM` 없음, 목 폴더 없음 등)는 [공통 문서의 실행](README.md#실행)의 종료 코드 표에 있습니다.
 
 ## 7. 한계
 
-- **`flutter test`는 웹을 다루지 않습니다.** 웹은 스크립트가 `flutter drive`와 chromedriver로 돌립니다. 그래서 대상의 테스트 파일을 늘 진입 파일 하나로 묶고, 묶인 파일들은 앱 하나를 같이 씁니다([README의 테스트 파일을 묶어 돌릴 때](../../README.md#테스트-파일을-묶어-돌릴-때-macos-웹)).
+- **`flutter test`는 웹을 다루지 않습니다.** 웹은 스크립트가 `flutter drive`와 chromedriver로 돌립니다. 그래서 대상의 테스트 파일을 늘 진입 파일 하나로 묶고, 묶인 파일들은 앱 하나를 같이 씁니다([공통 문서의 테스트 파일을 묶어 돌릴 때](README.md#테스트-파일을-묶어-돌릴-때-macos-웹)).
 - **테스트 이름으로 고르지 못합니다.** `flutter drive`에 이름 필터가 없습니다. 파일이나 폴더 단위로 고르거나 `e2eTest`의 `skip:`을 씁니다.
 - **실패 줄에 파일 경로가 붙지 않습니다.** macOS와 달리 `Failure in method: <이름>`에는 묶을 때의 파일 경로가 없습니다. 어느 파일인지는 테스트 이름으로 찾습니다.
 - **https로 배포된 페이지(미리보기 배포 등)에서 내 컴퓨터의 목 서버로 가는 요청은 자동화(headless) Chrome에서 막혔습니다.** `v0.1.0` 때 `https://example.com`에서 확인한 결과입니다. 서버를 바꿔도 브라우저가 막는 것이라 그대로입니다.

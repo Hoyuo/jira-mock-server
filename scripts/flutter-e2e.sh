@@ -27,7 +27,7 @@ usage() {
                   ios      켜진(Booted) 시뮬레이터의 UDID 나 이름. 빼면 켜진 시뮬레이터가 하나일 때 그것.
                            실기기는 안 된다(127.0.0.1 이 Mac 이 아니다).
                   macos    macos 만 된다. 빼도 macos.
-                  web      web-server(기본) 또는 chrome. chrome 은 확인하지 않음(docs/platforms/web.md 에서는 멈췄다).
+                  web      web-server(기본) 또는 chrome. chrome 은 확인하지 않음(docs/flutter/web.md 에서는 멈췄다).
   MOCKS_DIR       목 폴더. 기본 <앱>/e2e/mocks. 없으면 실패한다.
   FLUTTER         flutter 를 부르는 명령. 기본은 PATH 의 flutter, 없으면 fvm flutter.
                   여러 단어면 공백으로 나눈다(예: "fvm flutter"). 경로에 공백이 있으면 안 된다.
