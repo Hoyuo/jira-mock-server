@@ -558,7 +558,7 @@ class MockServerTest(unittest.TestCase):
             "Access-Control-Request-Headers": "Authorization, X-Jira-Ticket, content-type"})
         self.assertEqual(status, 204)
         self.assertEqual(headers["access-control-allow-headers"], "authorization, x-jira-ticket, content-type")
-        self.assertEqual(headers["access-control-allow-origin"], "*")
+        self.assertEqual(headers["access-control-allow-origin"], "http://localhost:5173")
         self.assertIn("POST", headers["access-control-allow-methods"].split(", "))
         self.assertEqual(self.call("OPTIONS", "/me")[1]["access-control-allow-headers"], "*", "요청한 헤더가 없으면 *")
 
@@ -570,6 +570,66 @@ class MockServerTest(unittest.TestCase):
         self.assertEqual(status, 204)
         self.assertEqual(headers["access-control-allow-headers"], "x-a, x-b")
         self.assertNotIn("x-injected", headers)
+
+    def test_Origin이_있으면_그_값과_credentials를_돌려준다(self):
+        # 브라우저는 자격 증명(쿠키, withCredentials)이 실린 요청에 "*" 를 받아 주지 않는다
+        origin = {"Origin": "http://localhost:5173"}
+        self.write("ATT-42/me.GET.json", {"name": "att42"})
+        responses = {
+            "응답 파일": self.call("GET", "/me", "ATT-42", headers=origin),
+            "없는 endpoint": self.call("GET", "/nope", headers=origin),
+            "관리 endpoint": self.call("GET", "/_mock/routes", headers=origin),
+            "시나리오": self.call("GET", "/_mock/scenario", "ATT-42", headers=origin),
+            "티켓 형식 오류": self.call("GET", "/me", "bad ticket", headers=origin),
+            "500": self.call("GET", "/me", "ATT-4", headers=origin),
+            "preflight": self.call("OPTIONS", "/me", headers={
+                **origin, "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "X-Jira-Ticket, content-type"}),
+        }
+        for name, (status, headers, _, _) in responses.items():
+            with self.subTest(name, status=status):
+                self.assertEqual(headers["access-control-allow-origin"], "http://localhost:5173")
+                self.assertEqual(headers["access-control-allow-credentials"], "true")
+                self.assertEqual(headers["vary"], "Origin")
+        self.assertEqual(responses["preflight"][0], 204)
+        self.assertEqual(responses["preflight"][1]["access-control-allow-headers"], "x-jira-ticket, content-type")
+        # IPv6 와 https 도 그대로
+        for value in ("http://[::1]:8080", "https://app.example.test", "http://127.0.0.1:61234"):
+            with self.subTest(value):
+                self.assertEqual(self.call("GET", "/me", headers={"Origin": value})[1]["access-control-allow-origin"], value)
+
+    def test_Origin이_없거나_모양이_다르면_별표이고_credentials_없음(self):
+        for name, headers in {"Origin 없음": {}, "null": {"Origin": "null"}, "다른 scheme": {"Origin": "file://x"},
+                              "경로가 붙음": {"Origin": "http://a.test/path"}, "공백": {"Origin": "http://a b"}}.items():
+            with self.subTest(name):
+                _, h, _, _ = self.call("GET", "/me", headers=headers)
+                self.assertEqual(h["access-control-allow-origin"], "*")
+                self.assertNotIn("access-control-allow-credentials", h)
+                self.assertEqual(h["vary"], "Origin", "Origin 에 따라 응답이 달라지므로 늘 단다")
+        _, h, _, _ = self.call("OPTIONS", "/me")
+        self.assertEqual((h["access-control-allow-origin"], h.get("access-control-allow-credentials")), ("*", None))
+
+    def test_Origin_줄바꿈은_응답_헤더로_가지_않음(self):
+        # 헤더 줄 이어쓰기(obs-fold)로 Origin 값에 줄바꿈을 넣어도 돌려주지 않는다
+        data = (b"GET /me HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                b"Origin: http://a.test\r\n x-injected: 1\r\nConnection: close\r\n\r\n")
+        (status, headers, _), = self.exchange(data)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["access-control-allow-origin"], "*")
+        self.assertNotIn("x-injected", headers)
+        self.assertNotIn("access-control-allow-credentials", headers)
+
+    def test_본문_오류_400도_Origin을_돌려준다(self):
+        data = raw_request("POST", "/login", {"Origin": "http://localhost:5173", "Content-Length": "abc"})
+        (status, headers, _), = self.exchange(data)
+        self.assertEqual(status, 400)
+        self.assertEqual(headers["access-control-allow-origin"], "http://localhost:5173")
+        self.assertEqual(headers["access-control-allow-credentials"], "true")
+
+    def test_mock_headers의_allow_origin이_이긴다(self):
+        self.write("ATT-43/me.GET.json", {"_mock": {"headers": {"access-control-allow-origin": "http://fixed.test"}}, "body": {}})
+        _, headers, _, _ = self.call("GET", "/me", "ATT-43", headers={"Origin": "http://localhost:5173"})
+        self.assertEqual(headers["access-control-allow-origin"], "http://fixed.test")
 
     def test_mock_headers로_준_헤더도_브라우저에_노출(self):
         self.write("ATT-41/me.GET.json", {"_mock": {"headers": {"X-Request-Id": "r-1", "x-total-count": "3"}}, "body": {}})
@@ -715,7 +775,7 @@ class FlutterE2EScriptTest(unittest.TestCase):
         m = re.match(r"^--dart-define=MOCK_BASE_URL=http://127\.0\.0\.1:(\d+)$", args[2])
         self.assertIsNotNone(m, args)
         self.assertNotEqual(m.group(1), "3000")
-        self.assertEqual(args[3:], ["--plain-name", "퇴근 a"])
+        self.assertEqual(args[3:], ["-d", "macos", "--plain-name", "퇴근 a"], "PLATFORM=macos 면 DEVICE 를 빼도 -d macos")
         with self.assertRaises(OSError, msg="끝난 뒤에는 서버가 내려가 있다"):
             socket.create_connection(("127.0.0.1", int(m.group(1))), timeout=1).close()
         self.assertTrue(os.path.exists(self.log_out))

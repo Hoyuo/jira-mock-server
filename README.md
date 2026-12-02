@@ -15,6 +15,7 @@ python3 -m unittest -v         # 서버 자체 테스트
 
 **Flutter 앱의 E2E 테스트에 붙이려면 [Flutter 앱에서 쓰기 (E2E)](#flutter-앱에서-쓰기-e2e)를 봅니다.**
 이 저장소를 서브모듈로 넣고, 이 저장소의 파일은 하나도 복사하거나 고치지 않습니다.
+OS마다 따로 하는 설정과 실행 방법은 [OS별 안내](#os별-안내)의 문서 하나만 따라 하면 됩니다(Android, iOS 시뮬레이터, macOS, 웹).
 
 동작 원리와 설계 결정은 [docs/DESIGN.md](docs/DESIGN.md)에, 알려진 결함과 고칠 순서는 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)에 정리되어 있습니다.
 
@@ -184,9 +185,12 @@ curl -X DELETE -H 'X-Jira-Ticket: ATT-104' localhost:3000/_mock/scenario        
 
 웹 앱(브라우저)에서도 바로 붙습니다.
 
-- 모든 응답에 `Access-Control-Allow-Origin: *`가 붙습니다.
+- 요청에 `Origin`이 있고 `http(s)://호스트[:포트]` 꼴이면 `Access-Control-Allow-Origin`에 그 값을 그대로 돌려주고 `Access-Control-Allow-Credentials: true`를 더합니다. `Origin`이 없거나 그 꼴이 아니면(`null`, `file://`, 경로가 붙은 값) `*`이고 `Allow-Credentials`는 없습니다. 모든 응답에 `Vary: Origin`이 붙습니다. `_mock.headers`에 직접 쓴 값이 이깁니다.
 - preflight(OPTIONS)는 204로 답하고, 요청의 `Access-Control-Request-Headers`에 적힌 헤더 이름을 소문자로 `Access-Control-Allow-Headers`에 돌려줍니다. 그래서 `Authorization`, `X-Jira-Ticket`도 보낼 수 있습니다. 적힌 이름이 없으면 `*`입니다.
 - `Access-Control-Expose-Headers`에는 `x-mock-file`, `x-mock-scope`, `x-mock-scenario`와 `_mock.headers`에 쓴 헤더 이름(소문자)이 들어가서 브라우저 JS가 읽을 수 있습니다. `_mock.headers`에 `access-control-expose-headers`를 직접 쓰면 그 값이 이깁니다.
+- 쿠키를 싣는 요청(`fetch`의 `credentials: 'include'`, XHR의 `withCredentials`)도 됩니다. Chrome 157 headless에서 다른 포트의 페이지로 확인했고, 다른 브라우저는 확인하지 않았습니다([DESIGN §7.3](docs/DESIGN.md#73-응답-쓰기-_send)). `v0.1.0` 서버는 `*`만 보내서 브라우저가 이 요청을 막았습니다.
+- **응답 파일에서 `cookie`·`authorization` 요청 헤더를 쓰지 않습니다.** `"{{headers.cookie}}"`처럼 응답에 옮기지 말고, `_cases`의 `when.headers`로 응답을 고르는 데도 쓰지 않습니다. 브라우저는 쿠키를 포트가 아니라 호스트로 고르므로, 같은 컴퓨터의 다른 앱이 `127.0.0.1`·`localhost`에 심은 쿠키도 목 서버로 가는 쿠키 요청에 실립니다. 그리고 개발자가 연 아무 페이지나 그 응답을 읽을 수 있습니다([DESIGN §9](docs/DESIGN.md#9-보안-모델)).
+- https로 배포된 페이지에서 내 컴퓨터의 http 목 서버로 가는 요청은 자동화(headless) Chrome 157이 막았습니다(`127.0.0.1`, `localhost`, LAN IP 모두). 앱도 내 컴퓨터에서 http로 띄웁니다. 확인한 문구와 범위는 [웹 문서의 한계](docs/platforms/web.md#7-한계)에 있습니다.
 
 요청 본문:
 
@@ -241,7 +245,7 @@ curl -X POST -H 'X-Jira-Ticket: ATT-101' localhost:3000/attendance/clock-out
 ```
 
 티켓 헤더가 비어 있으면 공통 응답만 씁니다.
-평문 HTTP를 막는 플랫폼 설정은 아래 [앱 쪽에 한 번 해 두는 것](#앱-쪽에-한-번-해-두는-것)과 같습니다.
+평문 HTTP를 막는 플랫폼 설정(Android 네트워크 보안 설정, macOS entitlement, iOS ATS)은 E2E와 같습니다. 아래 [OS별 안내](#os별-안내)의 각 문서에 있습니다.
 
 ## Flutter 앱에서 쓰기 (E2E)
 
@@ -261,18 +265,35 @@ Flutter 앱 저장소가 이 저장소를 **고치지 않고** 그대로 씁니�
     ├─ server.py
     ├─ packages/mock_server_client/    관리 API 클라이언트 + 목 폴더 검사기 (순수 Dart)
     ├─ packages/mock_server_flutter/   Dio 인터셉터, e2eTest, waitFor
-    └─ scripts/flutter-e2e.sh          서버를 띄우고 flutter test 를 돌리는 스크립트
+    └─ scripts/flutter-e2e.sh          서버를 띄우고 flutter test(웹은 flutter drive)를 돌리는 스크립트
 ```
 
-필요한 것: Flutter 3.22 이상(Dart 3.4 이상), Python 3.8 이상, `curl`. Android는 `adb`, iOS·macOS는 Xcode.
+앱 저장소에 두는 것은 위가 전부입니다. 진입 파일, 웹 드라이버 파일, 실행 스크립트는 두지 않습니다. 필요하면 `scripts/flutter-e2e.sh`가 실행하는 동안 만들고 지웁니다([테스트 파일을 묶어 돌릴 때](#테스트-파일을-묶어-돌릴-때-macos-웹)).
+
+필요한 것: Flutter 3.22 이상(Dart 3.4 이상), Python 3.8 이상, `curl`. Android는 `adb`, iOS·macOS는 Xcode, 웹은 Chrome과 같은 주 버전의 chromedriver. 확인한 버전은 각 OS 문서의 준비물에 있습니다.
+
+### OS별 안내
+
+이 README에는 모든 OS가 같이 쓰는 단계만 둡니다. OS마다 다른 설정, 기기 준비, 실행 명령, CI 잡, 오류 문구는 아래 문서에 있습니다.
+앱 팀은 README의 공통 단계를 한 번 하고, 자기 OS 문서 하나를 처음부터 끝까지 따라 합니다.
+
+| OS | 문서 | 기기 | 앱 주소 | 이 머신에서 실행 확인 |
+|---|---|---|---|---|
+| Android | [docs/platforms/android.md](docs/platforms/android.md) | 에뮬레이터, USB 실기기 | `http://127.0.0.1:<포트>` (스크립트가 `adb reverse`를 건다) | 지금 스크립트로 API 36 에뮬레이터에서 통과(테스트 파일 둘을 폴더째 돌린 것, `DEVICE` 없이 자동으로 고른 것 포함). USB 실기기, API 37, CI는 확인하지 않음 |
+| iOS | [docs/platforms/ios.md](docs/platforms/ios.md) | 시뮬레이터만 | `http://127.0.0.1:<포트>` | 지금 스크립트로 iOS 27.2 시뮬레이터에서 통과(테스트 파일 둘을 폴더째 돌린 것 포함). 실기기, CI는 확인하지 않음 |
+| macOS | [docs/platforms/macos.md](docs/platforms/macos.md) | 테스트를 돌리는 Mac 자신(`-d macos`) | `http://127.0.0.1:<포트>` | 지금 스크립트로 macOS 27.2.1에서 통과(테스트 파일 둘을 폴더째 돌린 것 포함). CI는 확인하지 않음 |
+| 웹 | [docs/platforms/web.md](docs/platforms/web.md) | Chrome. 스크립트가 chromedriver를 띄우고 `flutter drive -d web-server`를 돌린다 | `http://127.0.0.1:<포트>` | 지금 스크립트로 Chrome 157에서 통과. 다른 브라우저, CI는 확인하지 않음 |
+
+- 네 OS 모두 이 저장소의 `scripts/flutter-e2e.sh`로 돌립니다. `PLATFORM`만 다릅니다.
+- **Windows·Linux 데스크톱은 스크립트가 다루지 않습니다.** `PLATFORM`은 `android`, `ios`, `macos`, `web`만 받습니다. 서버를 직접 띄워 `flutter test -d windows`로 돌리는 방법은 확인하지 않았습니다([macOS 문서의 한계](docs/platforms/macos.md#7-한계)).
 
 ### 처음 한 번: 이 저장소 넣기
 
-**1. 서브모듈을 태그로 고정합니다.** 태그는 이 저장소의 릴리스 태그 중 하나입니다(아래는 `v0.1.0` 예).
+**1. 서브모듈을 태그로 고정합니다.** 태그는 이 저장소의 릴리스 태그 중 하나입니다(아래는 `v0.2.0` 예). 이 README가 설명하는 스크립트(웹, macOS 여러 파일, 기기 확인)는 `v0.2.0`부터 있습니다.
 
 ```bash
 git submodule add https://github.com/Hoyuo/jira-mock-server tool/mock-server
-git -C tool/mock-server checkout v0.1.0
+git -C tool/mock-server checkout v0.2.0
 git add .gitmodules tool/mock-server
 ```
 
@@ -338,45 +359,14 @@ e2e/mocks/
 `App(dio: ...)`처럼 생성자로 받거나, `buildApiClient(baseUrl:, interceptors:)` 같은 함수로 Dio를 만들게 하거나, DI 컨테이너에서 바꿔 끼웁니다.
 앱이 전역 Dio를 직접 만들면 테스트가 끼어들 곳이 없습니다.
 
-**Android: 평문 HTTP 허용 (debug·profile만).**
-API 28(Android 9) 이상을 대상으로 하면 OS가 평문 HTTP를 기본으로 막습니다.
-Dio 기본 어댑터(dart:io)는 이 정책을 따르지 않지만, OkHttp 계열 플러그인, WebView, 네이티브 SDK는 따르므로 넣어 둡니다.
-API 37 이상은 `localhost`·`127.0.0.1`을 설정 없이 허용하지만 에뮬레이터의 `10.0.2.2`는 여전히 설정이 필요합니다.
+**OS마다 하는 설정.** 어느 것도 release 빌드에는 들어가지 않습니다. 파일 내용, 이유, 적용됐는지 확인하는 명령은 각 문서에 있습니다.
 
-`android/app/src/debug/res/xml/network_security_config.xml` (`profile`에도 같은 파일):
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-  <domain-config cleartextTrafficPermitted="true">
-    <domain includeSubdomains="false">127.0.0.1</domain>
-    <domain includeSubdomains="false">localhost</domain>
-    <domain includeSubdomains="false">10.0.2.2</domain>
-  </domain-config>
-</network-security-config>
-```
-
-같은 소스셋의 `android/app/src/debug/AndroidManifest.xml`(`profile`도)에 `<application>`을 더합니다. Flutter 템플릿의 이 파일에는 `INTERNET` 권한이 이미 있습니다.
-
-```xml
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:networkSecurityConfig="@xml/network_security_config" />
-</manifest>
-```
-
-`src/main`에는 넣지 않으므로 release 빌드는 그대로입니다.
-
-**macOS 데스크톱.** `macos/Runner/DebugProfile.entitlements`에 네트워크 클라이언트 권한을 넣습니다. 없으면 샌드박스가 연결을 막습니다.
-
-```xml
-<key>com.apple.security.network.client</key>
-<true/>
-```
-
-**iOS 시뮬레이터.** Dio 기본 어댑터 같은 dart:io 클라이언트는 설정이 필요 없습니다.
-`cupertino_http` 같은 URLSession 계열 클라이언트는 ATS를 따르므로 Debug 구성의 Info.plist에만 `NSAppTransportSecurity` → `NSAllowsLocalNetworking = YES`를 넣습니다.
-iOS 17부터는 IP 주소(`127.0.0.1`) 연결에도 ATS가 적용된다는 보고가 있습니다([docs/DESIGN.md](docs/DESIGN.md)의 L9). 그래도 막히면 Debug 구성에만 `NSAllowsArbitraryLoads`를 넣습니다. URLSession 계열은 직접 실행해 확인하지 않았습니다.
+| OS | 앱 저장소에 하는 설정 | 문서 |
+|---|---|---|
+| Android | `android/app/src/debug`와 `src/profile`에 `res/xml/network_security_config.xml`을 두고 그 소스셋의 `AndroidManifest.xml`에 `<application android:networkSecurityConfig=…>`를 더한다. Dio 테스트는 없어도 통과하지만 WebView와 네이티브 HTTP 요청은 막힌다 | [Android 3장](docs/platforms/android.md#android-전용-평문-http-허용-debugprofile만) |
+| iOS 시뮬레이터 | 보통 없음. Dio(dart:io)는 ATS를 따르지 않고, `127.0.0.1`은 URLSession 계열(`cupertino_http`)도 iOS 27.2 시뮬레이터에서 설정 없이 됐다. 루프백이 아닌 평문 HTTP 주소로 URLSession 요청을 보낼 때만 Debug 구성에 ATS 예외를 넣는다 | [iOS 3-3](docs/platforms/ios.md#3-3-선택-urlsession-계열-클라이언트-ats-예외-debug만) |
+| macOS | `macos/Runner/DebugProfile.entitlements`에 `com.apple.security.network.client`를 넣는다. 없으면 샌드박스가 연결을 막는다(`errno = 1`). `Release.entitlements`는 그대로 둔다 | [macOS 3-2](docs/platforms/macos.md#3-2-macos-debugprofileentitlements에-네트워크-클라이언트-권한) |
+| 웹 | 없음. 앱 저장소에 둘 파일도 없다. 실행하는 컴퓨터에 Chrome과 같은 주 버전의 chromedriver만 받아 둔다 | [웹 2장](docs/platforms/web.md#chromedriver-받기), [웹 3장](docs/platforms/web.md#3-앱에-한-번-하는-설정) |
 
 ### 테스트 쓰기
 
@@ -459,6 +449,55 @@ void main() {
 - 테스트 하나는 티켓 하나와 시나리오 하나만 씁니다. 흐름 중간에 바뀌는 시나리오는 응답 파일의 `_mock.scenario`에 맡기고, 테스트에서는 `mock.currentScenario()`로 확인합니다.
 - 서버를 `TICKET_HEADER`로 띄우면 앱에도 같은 이름이 필요합니다. 스크립트에 `TICKET_HEADER`를 주면 `--dart-define=MOCK_TICKET_HEADER`로 함께 넘깁니다(기본 `X-Jira-Ticket`).
 - Dio 대신 `package:http`를 쓰는 앱은 `http.BaseClient`로 감싸서 요청마다 `mock.headers`를 붙이고 응답마다 `mock.recordResponse(...)`를 부릅니다. 예시는 `packages/mock_server_flutter/lib/mock_server_flutter.dart` 맨 위 주석에 있습니다.
+- 테스트 파일의 `main()`은 `void main()`으로 두고 테스트를 바로 선언합니다. macOS와 웹에서는 스크립트가 테스트 파일들을 묶어 돌리는데, `async`인 `main()`은 첫 `await` 앞에서 선언한 테스트만 등록됩니다([테스트 파일을 묶어 돌릴 때](#테스트-파일을-묶어-돌릴-때-macos-웹)).
+
+**서버에 닿지 않을 때의 메시지.** 관리 호출(`reset`, `scenario` 등)이 서버에 닿지 않으면 `MockServerException`의 첫 줄은 `목 서버에 닿지 않음: <주소> (<오류>)`입니다. 오류 문자열로 원인을 짐작할 수 있으면 둘째 줄에 `힌트: …`가 붙습니다.
+
+| 오류 | 둘째 줄 힌트 |
+|---|---|
+| `Operation not permitted`, `errno = 1` | macOS 앱 샌드박스가 막은 것. `macos/Runner/DebugProfile.entitlements`에 `com.apple.security.network.client`를 넣는다(Release만으로는 안 된다) |
+| 주소의 호스트가 `10.0.2.2` | Android 에뮬레이터 안에서만 PC를 가리키는 주소다. 실기기는 `adb reverse`와 `127.0.0.1`을 쓰거나 스크립트로 돌린다. 연결 거부 같은 오류면 그 포트에 서버가 없다는 말도 붙는다 |
+| 호스트가 `127.0.0.1`·`localhost`·`::1`이고 `Connection refused`, `Connection closed before full header`, `Connection reset by peer` | 그 포트에 서버가 없거나 `MOCK_BASE_URL`의 포트가 다르다. Android면 `adb reverse`가 없어도 이렇다. 스크립트로 돌린다 |
+| 그 밖(웹의 `Failed to fetch` 등) | 힌트 없음 |
+
+- 힌트는 `mock_server_client`의 테스트에서 실제 소켓(연결 거부, 헤더 전에 닫힌 연결)과 가짜 오류 문자열로 확인했습니다. 실제 기기와 앱에서 본 것은 아닙니다(확인하지 않음).
+- OS 문서의 문제 해결에 옮긴 오류는 힌트 줄이 생기기 전에 받은 것이라 첫 줄만 있습니다. 첫 줄은 그때와 같습니다.
+
+### 테스트 파일을 묶어 돌릴 때 (macOS, 웹)
+
+스크립트는 아래 경우에 테스트 파일을 모두 import 하는 진입 파일을 만들어 그 파일을 돌립니다. 앱 팀이 만들거나 고칠 파일은 없습니다.
+
+| OS | 묶는 때 | 이유 |
+|---|---|---|
+| macOS | 대상 폴더(경로를 빼면 `integration_test`)에 `*_test.dart`가 둘 이상일 때. 파일 하나를 주거나 폴더에 파일이 하나면 묶지 않고 그대로 넘긴다 | 폴더를 그대로 주면 첫 파일은 통과하고 두 번째 파일에서 앱을 띄우지 못해 실패한다([macOS 3-3](docs/platforms/macos.md#3-3-테스트-파일이-여럿일-때-할-일-없음)) |
+| 웹 | 늘. 파일 하나를 줘도 묶는다 | `flutter drive`는 대상 파일을 하나만 받는다. 웹 debug 빌드는 하위 폴더의 파일을 대상으로 주면 `../support/app.dart`를 찾지 못한다([웹 3-2](docs/platforms/web.md#3-2-스크립트가-만드는-파일)) |
+| Android, iOS | 묶지 않는다 | 폴더를 그대로 돌린다 |
+
+- **만드는 파일**: `integration_test/.flutter_e2e_<macos|web>_<pid>.dart`. 웹은 드라이버 파일 `build/flutter_e2e/driver_<pid>.dart`도 만듭니다.
+  - 실행이 끝나면(Ctrl-C, TERM 포함) 지웁니다. macOS와 웹에서 Ctrl-C로 멈췄을 때 지워진 것을 확인했습니다. TERM은 스크립트 코드 기준입니다(확인하지 않음).
+  - 스크립트를 `kill -9`로 끊으면 정리가 돌지 않습니다. 진입 파일이 `integration_test/`에 남고, 목 서버 프로세스도 남았습니다(가짜 flutter로 재현). chromedriver와 이번에 건 `adb reverse` 규칙도 남습니다(스크립트 코드 기준, 확인하지 않음).
+  - 남은 진입 파일은 다음에 묶는 실행(macOS에서 파일이 둘 이상이거나 웹)이 지웁니다. 이름의 pid가 살아 있지 않은 것만 지웁니다. 가짜 flutter로 확인했습니다. Android·iOS 실행은 지우지 않습니다. 남은 드라이버 파일(`build/flutter_e2e/driver_<pid>.dart`)은 다음 실행도 지우지 않습니다(스크립트 코드 기준). 남은 파일은 손으로 지워도 되고, 커밋하지 않습니다.
+  - 그래서 커밋에 섞이지 않게 앱의 `.gitignore`에 아래 줄을 더해 두어도 됩니다(선택). 드라이버 파일은 `flutter create` 템플릿의 `.gitignore`에 있는 `/build/`가 이미 뺍니다. 둘 다 `git check-ignore -v`로 확인했습니다.
+
+    ```
+    /integration_test/.flutter_e2e_*.dart
+    ```
+  - `integration_test/` 바로 아래에 둡니다. `flutter test`는 `integration_test/` 안의 파일만 기기에서 돌리고, 웹 debug 빌드는 대상 파일의 폴더 밖을 읽지 못하기 때문입니다.
+  - 이름이 `_test.dart`로 끝나지 않아서 경로 없는 `flutter test`에 잡히지 않고, `check_e2e_mocks`는 `integration_test/` 바로 아래 파일을 보지 않습니다.
+- **묶는 방식**: 테스트 파일을 경로 순서로 import 하고, 파일마다 `main()`을 `group('<integration_test 아래 경로>', …)` 안에서 부릅니다. 한 파일의 `setUp`·`tearDown`이 다른 파일의 테스트에 걸리지 않게 하려는 것입니다.
+  - 그래서 macOS에서 묶어 돌리면 테스트 이름 앞에 파일 경로가 붙습니다(`att_104/clock_out_test.dart ATT-104 근무 중에 …`). `--plain-name '퇴근'`은 그대로 맞았습니다. 이름 전체를 `^ATT-104`처럼 앞에서부터 맞추는 `--name` 정규식은 맞지 않게 됩니다(확인하지 않음).
+  - 웹의 실패 줄 `Failure in method: <이름>`에는 경로가 붙지 않습니다.
+  - 실행하면 표준 오류에 `flutter-e2e: 테스트 파일 2개를 integration_test/.flutter_e2e_macos_45455.dart 로 묶어 돌림`처럼 찍힙니다.
+- **묶인 파일들은 앱 프로세스 하나를 같이 씁니다.** 파일마다 앱을 새로 띄우지 않습니다.
+  - `pumpApp`에서 만든 DI 컨테이너 같은 전역 싱글턴은 다음 파일로 이어집니다. 테스트마다 `pumpApp`이나 `setUp`에서 비웁니다([한계](#한계)의 앱 쪽 상태).
+  - `main()`이 `async`인 파일은 첫 `await` 앞에서 선언한 테스트만 등록됩니다. 그래서 [테스트 쓰기](#테스트-쓰기)에서 `void main()`으로 두라고 합니다.
+  - 이 두 가지는 묶는 방식에서 나오는 것이고 직접 재현하지는 않았습니다(확인하지 않음).
+
+**`v0.1.0` 문서대로 설정한 앱.** 그때 문서는 macOS·웹에 `integration_test/all_tests.dart`, 웹에 `test_driver/integration_test.dart`와 `tool/web-e2e.sh`를 두라고 했습니다. 지금 스크립트에서는 셋 다 필요 없으므로 지웁니다.
+
+- 지우기 전에도 macOS는 돕니다. `all_tests.dart`는 이름이 `_test.dart`로 끝나지 않아 묶음에 들어가지 않습니다. 그 파일을 대상으로 주면 파일 하나라서 그대로 넘어갑니다. 파일 하나를 그대로 넘기는 것은 다른 테스트 파일로 확인했고, `all_tests.dart`로는 확인하지 않았습니다.
+- 웹에서 `all_tests.dart`를 대상으로 주면 그 파일을 다시 묶은 진입 파일로 돕니다. 확인하지 않음.
+- CI에서 `tool/web-e2e.sh`나 `all_tests.dart`를 부르던 줄은 각 OS 문서의 CI 잡처럼 경로 없이 스크립트를 부르게 바꿉니다.
 
 ### 기기 없이 검사
 
@@ -485,129 +524,108 @@ dart run mock_server_client:check_e2e_mocks --help
 ### 실행
 
 앱 루트(`pubspec.yaml`이 있는 곳)에서 스크립트를 서브모듈 경로 그대로 부릅니다. 경로를 빼면 `integration_test` 전체를 돌립니다.
+경로 뒤의 인자는 `flutter test`(웹은 `flutter drive`)로 그대로 넘어갑니다. macOS와 웹은 테스트 파일이 여럿이어도 경로를 빼거나 폴더를 그대로 줍니다([테스트 파일을 묶어 돌릴 때](#테스트-파일을-묶어-돌릴-때-macos-웹)).
+
+**flutter 인자를 넘길 때는 경로를 먼저 줍니다.** 스크립트는 첫 인자를 늘 경로로 읽습니다. 전체에 인자를 주려면 경로 자리에 `integration_test`를 씁니다.
+`PLATFORM=macos tool/mock-server/scripts/flutter-e2e.sh --plain-name x`는 `--plain-name`을 경로로 보고 `flutter test --plain-name --dart-define=MOCK_BASE_URL=… -d macos x`를 불렀습니다(가짜 flutter로 확인). 묶지도 않고 종료 코드 2로 막지도 않습니다.
 
 ```bash
-# Android 에뮬레이터 (adb devices 로 이름 확인)
-PLATFORM=android DEVICE=emulator-5554 tool/mock-server/scripts/flutter-e2e.sh integration_test/att_104
+PLATFORM=<android|ios|macos|web> [DEVICE=<기기>] tool/mock-server/scripts/flutter-e2e.sh [integration_test 경로] [flutter 인자...]
 
-# Android USB 기기 (adb devices 의 serial)
-PLATFORM=android DEVICE=R3CN30XXXXX tool/mock-server/scripts/flutter-e2e.sh
+# 예: macOS 에서 한 테스트만
+PLATFORM=macos tool/mock-server/scripts/flutter-e2e.sh integration_test/att_104 --plain-name '퇴근'
 
-# iOS 시뮬레이터. 먼저 켜고(open -a Simulator) UDID 를 얻는다
-xcrun simctl list devices booted          # iPhone 16 (XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX) (Booted)
-PLATFORM=ios DEVICE=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX tool/mock-server/scripts/flutter-e2e.sh integration_test/att_104
-
-# macOS 데스크톱
-PLATFORM=macos DEVICE=macos tool/mock-server/scripts/flutter-e2e.sh integration_test/att_104
-
-# 경로 뒤의 인자는 flutter test 로 그대로 넘어간다
-PLATFORM=macos DEVICE=macos tool/mock-server/scripts/flutter-e2e.sh integration_test/att_104 --plain-name '퇴근'
+# 예: 웹 전체. chromedriver 받는 법은 웹 문서의 준비물
+PLATFORM=web CHROMEDRIVER=<chromedriver 경로> tool/mock-server/scripts/flutter-e2e.sh
 ```
+
+`--help`를 주면 환경 변수와 만드는 파일까지 쓰는 법 전체를 찍습니다.
+
+| `PLATFORM` | `DEVICE`에 넣는 값 | `DEVICE`를 빼면 | 기기 준비와 실행 예 |
+|---|---|---|---|
+| `android` | `adb devices`에서 상태가 `device`인 serial(`emulator-5554`, USB 기기의 serial) | 그런 기기가 하나면 그것을 쓴다. 없거나 둘 이상이면 종료 코드 2 | [Android 4장](docs/platforms/android.md#4-실행) |
+| `ios` | 켜진(Booted) 시뮬레이터의 UDID(대소문자 무관)나 이름 그대로. 스크립트가 UDID로 바꿔 넘긴다 | 켜진 시뮬레이터가 하나면 그것을 쓴다. 없거나 둘 이상이면 종료 코드 2 | [iOS 4장](docs/platforms/ios.md#4-실행) |
+| `macos` | `macos`만 | `macos` | [macOS 4장](docs/platforms/macos.md#4-실행) |
+| `web` | `web-server` 또는 `chrome`(`chrome`은 확인하지 않음) | `web-server` | [웹 4장](docs/platforms/web.md#4-실행) |
+
+- 스크립트는 서버를 띄우고 빌드하기 전에 기기를 확인합니다. 쓸 수 없는 기기면 종료 코드 2로 멈추고 지금 있는 기기 목록이나 켜는 명령을 찍습니다. 문구는 각 OS 문서의 문제 해결에 있습니다.
+- CI처럼 어느 기기를 쓸지 정해 두는 곳에서는 `DEVICE`를 줍니다.
 
 스크립트가 하는 일:
 
-1. 빈 포트(`PORT=0`)로 `server.py`를 띄우고 첫 줄에서 포트를 읽습니다. 3000번은 쓰지 않으므로 손으로 띄워 둔 서버와 부딪히지 않습니다.
-2. `/_mock/routes`의 `Server: jira-mock-server` 헤더로 다른 프로세스가 아닌지 확인합니다. 이 요청은 `http_proxy` 같은 프록시 설정과 `~/.curlrc`를 무시하고 루프백으로 바로 갑니다.
-3. Android면 `adb reverse tcp:<포트> tcp:<포트>`를 겁니다. 그래서 Android, iOS 시뮬레이터, macOS 모두 앱 주소가 `http://127.0.0.1:<포트>`입니다.
-4. `flutter test <경로> --dart-define=MOCK_BASE_URL=http://127.0.0.1:<포트>`를 돌립니다(`DEVICE`가 있으면 `-d`).
-5. 서버 로그에서 목 없이 `{}`를 받은 줄(`-> (없음, {})`)을 찾아 경고합니다. 인터셉터를 거치지 않은 요청까지 잡는 두 번째 그물입니다.
-6. 끝나면(Ctrl-C 포함) 서버를 끄고, 이번에 건 `adb reverse` 규칙만 지우고, 서버 로그를 `E2E_LOG_OUT`에 남깁니다.
-
-macOS에서 `Failed to foreground app; open returned 1`이 찍히는 것은 flutter 도구의 메시지이고 테스트 결과와 관계없습니다.
+1. `PLATFORM`, `pubspec.yaml`, 목 폴더, flutter·python·curl을 확인하고, 위 표대로 기기를 확인합니다. 웹은 chromedriver를 찾아 Chrome과 주 버전이 같은지 봅니다.
+2. 대상(경로를 빼면 `integration_test`)의 `*_test.dart`를 셉니다. 폴더에 하나도 없으면 종료 코드 2입니다. macOS에서 둘 이상이거나 웹이면 진입 파일을 만들고, 웹은 드라이버 파일도 만듭니다([테스트 파일을 묶어 돌릴 때](#테스트-파일을-묶어-돌릴-때-macos-웹)).
+3. 빈 포트(`PORT=0`)로 `server.py`를 띄우고 첫 줄에서 포트를 읽습니다. 3000번은 쓰지 않으므로 손으로 띄워 둔 서버와 부딪히지 않습니다.
+4. `/_mock/routes`의 `Server: jira-mock-server` 헤더로 다른 프로세스가 아닌지 확인합니다. 이 요청은 `http_proxy` 같은 프록시 설정과 `~/.curlrc`를 무시하고 루프백으로 바로 갑니다.
+5. Android면 `adb reverse tcp:<포트> tcp:<포트>`를 겁니다. 그래서 Android, iOS 시뮬레이터, macOS, 같은 컴퓨터의 Chrome 모두 앱 주소가 `http://127.0.0.1:<포트>`입니다.
+6. 웹이면 chromedriver를 빈 포트(3000번이 아닌)로 띄우고 `/status`가 준비됐다고 할 때까지 기다립니다.
+7. 테스트를 돌립니다. `-d <기기>`는 늘 넘깁니다.
+   - Android, iOS, macOS: `flutter test <대상> --dart-define=MOCK_BASE_URL=http://127.0.0.1:<포트> -d <기기> [인자...]`
+   - 웹: `flutter drive --driver=<드라이버 파일> --target=<진입 파일> --driver-port=<chromedriver 포트> --browser-name=chrome --headless --dart-define=MOCK_BASE_URL=http://127.0.0.1:<포트> -d web-server [인자...]` (`WEB_HEADLESS=0`이면 `--no-headless`)
+8. 서버 로그에서 목 없이 `{}`를 받은 줄(`-> (없음, {})`)을 찾아 경고합니다. 인터셉터를 거치지 않은 요청까지 잡는 두 번째 그물입니다.
+9. 끝나면(Ctrl-C 포함) 서버와 chromedriver를 끄고, 이번에 건 `adb reverse` 규칙만 지우고, 만든 진입·드라이버 파일을 지우고, 서버 로그를 `E2E_LOG_OUT`에 남깁니다.
 
 | 환경 변수 | 기본값 | 뜻 |
 |---|---|---|
-| `PLATFORM` | 없음(필수) | `android`, `ios`, `macos`. `ios`는 시뮬레이터만 |
-| `DEVICE` | 없음 | `flutter test -d`로 넘긴다. Android면 `adb -s`에도 쓴다 |
+| `PLATFORM` | 없음(필수) | `android`, `ios`, `macos`, `web`. `ios`는 시뮬레이터만 |
+| `DEVICE` | 위 표 | `flutter -d`로 넘긴다. Android면 `adb -s`에도 쓴다 |
 | `MOCKS_DIR` | `<앱>/e2e/mocks` | 목 폴더. 없으면 실패한다 |
 | `FLUTTER` | PATH의 `flutter`, 없으면 `fvm flutter` | flutter를 부르는 명령. 공백으로 나눈다(`FLUTTER="fvm flutter"`). 경로에 공백이 있으면 안 된다 |
 | `PYTHON` | `python3` | 서버를 띄울 파이썬 |
 | `TICKET_HEADER` | 없음(서버 기본 `X-Jira-Ticket`) | 서버 티켓 헤더 이름. 앱에도 `--dart-define=MOCK_TICKET_HEADER`로 넘긴다 |
 | `E2E_STRICT_LOG` | `0` | `1`이면 테스트가 통과해도 서버 로그에 목 없는 요청이 있을 때 종료 코드 3 |
 | `E2E_LOG_OUT` | `<앱>/build/mock-server.log` | 서버 로그를 남길 곳 |
+| `CHROMEDRIVER` | PATH의 `chromedriver` | (웹) chromedriver 실행 파일. 스크립트가 빈 포트로 띄우고 끝나면 끈다 |
+| `WEB_HEADLESS` | `1` | (웹) `0`이면 브라우저 창을 띄운다(`--no-headless`) |
+| `CHROME_EXECUTABLE` | macOS의 Chrome 기본 위치, 그다음 PATH의 `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` | (웹) chromedriver와 주 버전을 맞춰 볼 Chrome. 찾지 못하면 경고만 하고 계속한다. macOS 기본 위치만 확인했다 |
 
 | 종료 코드 | 뜻 |
 |---|---|
-| `flutter test`의 코드 | 테스트 결과(0 통과) |
-| 2 | 설정 오류: `PLATFORM`이 없거나 틀림, `pubspec.yaml`·목 폴더·flutter·python·curl·adb가 없음, 스크립트 옆에서 `server.py`를 찾지 못함, 서버가 10초 안에 뜨지 않음, 띄운 포트가 `jira-mock-server`로 답하지 않음, `adb reverse` 실패 |
+| `flutter test`(웹은 `flutter drive`)의 코드 | 테스트 결과(0 통과) |
+| 2 | 설정 오류: `PLATFORM`이 없거나 틀림, `pubspec.yaml`·목 폴더·flutter·python·curl·adb·xcrun이 없음, 쓸 수 있는 기기가 없거나 하나로 고르지 못함, `DEVICE`가 그 `PLATFORM`에 맞지 않음, 대상 폴더에 `*_test.dart`가 없음, 웹 대상 파일이 없음, chromedriver를 찾지 못하거나 Chrome과 주 버전이 다름, `WEB_HEADLESS`가 `0`·`1`이 아님, 스크립트 옆에서 `server.py`를 찾지 못함, 서버가 10초 안에 뜨지 않음, 띄운 포트가 `jira-mock-server`로 답하지 않음, chromedriver가 10초 안에 준비되지 않음, `adb reverse` 실패 |
 | 3 | `E2E_STRICT_LOG=1`이고 서버 로그에 목 없는 요청이 있음 |
 | 130, 143 | Ctrl-C(INT), TERM으로 멈춤 |
 
-스크립트 없이 돌릴 때는 서버를 3000번으로 띄우고 `flutter test`를 그대로 부릅니다. `MOCK_BASE_URL`이 없으면 Android 에뮬레이터는 `10.0.2.2:3000`, 나머지는 `127.0.0.1:3000`을 봅니다.
+스크립트 없이 돌릴 때는 서버를 3000이 아닌 포트로 띄우고 그 주소를 `--dart-define=MOCK_BASE_URL`로 넘깁니다. Android는 그 전에 `adb reverse tcp:<포트> tcp:<포트>`도 겁니다.
 
 ```bash
-MOCKS_DIR=e2e/mocks python3 tool/mock-server/server.py      # 다른 터미널
-flutter test integration_test/att_104 -d emulator-5554
+PORT=<포트> MOCKS_DIR=e2e/mocks python3 tool/mock-server/server.py      # 다른 터미널. 첫 줄 mock-server: http://localhost:<포트>
+flutter test integration_test/att_104 -d <기기> --dart-define=MOCK_BASE_URL=http://127.0.0.1:<포트>
 ```
+
+- 각 OS에서 돌려 본 명령은 문서마다 있습니다: [Android](docs/platforms/android.md#스크립트-없이-돌리기), [iOS](docs/platforms/ios.md#4-4-스크립트-없이), [macOS](docs/platforms/macos.md#스크립트-없이), [웹](docs/platforms/web.md#스크립트-없이).
+- 스크립트 없이는 테스트 파일을 묶어 주지 않습니다. macOS에서 테스트 파일이 둘 이상인 폴더를 이렇게 돌리면 두 번째 파일에서 실패하고, 웹은 드라이버 파일과 진입 파일을 앱 저장소에 직접 만들어야 합니다. 그래서 macOS와 웹은 스크립트로 돌립니다.
+- `MOCK_BASE_URL`을 빼면 `mockBaseUrl`이 Android에서 `http://10.0.2.2:3000`, 나머지에서 `http://127.0.0.1:3000`을 봅니다. `10.0.2.2`는 에뮬레이터에만 있는 주소라서 USB 실기기에서는 닿지 않습니다. 또 3000번에 다른 목 서버가 떠 있으면 그 서버의 목 폴더로 돌게 됩니다.
 
 ### CI (GitHub Actions)
 
-**아래는 실행해 보지 않은 예시입니다.** 액션 버전과 입력은 각 액션의 README와 맞춰 보고 씁니다.
+**GitHub Actions에서는 실행해 보지 않았습니다(확인하지 않음).** 잡 전체는 OS 문서마다 있습니다. 한 워크플로 파일에 필요한 OS의 잡을 골라 넣습니다.
 
-```yaml
-# .github/workflows/e2e.yml (앱 저장소)
-name: e2e
-on: [pull_request]
-jobs:
-  android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true              # 서브모듈 저장소가 비공개면 읽을 수 있는 token 이 필요하다
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - run: dart run mock_server_client:check_e2e_mocks   # 실패하면 에뮬레이터를 띄우지 않는다
-      - name: KVM 켜기
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          script: PLATFORM=android DEVICE=emulator-5554 E2E_STRICT_LOG=1 tool/mock-server/scripts/flutter-e2e.sh
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mock-server-log-android
-          path: build/mock-server.log
+| OS | 러너 | 기기 준비 | 잡 예시 |
+|---|---|---|---|
+| Android | `ubuntu-latest` | `reactivecircus/android-emulator-runner`가 에뮬레이터를 켠다. KVM 켜기와 JDK 단계가 있다 | [Android 5장](docs/platforms/android.md#5-ci) |
+| iOS | `macos-latest` | `xcrun simctl bootstatus "$UDID" -b`로 켜고 기다린다 | [iOS 5장](docs/platforms/ios.md#5-ci) |
+| macOS | `macos-latest` | 없음. 러너 자신이 기기 | [macOS 5장](docs/platforms/macos.md#5-ci) |
+| 웹 | `ubuntu-latest` | Chrome 버전에 맞는 chromedriver를 받아 `CHROMEDRIVER`로 넘긴다 | [웹 5장](docs/platforms/web.md#5-ci) |
 
-  ios:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - run: flutter pub get
-      - name: 시뮬레이터 켜기
-        run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r in json.load(sys.stdin)["devices"].values() for d in r if d["name"].startswith("iPhone")))')
-          xcrun simctl boot "$UDID"
-          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-      - run: PLATFORM=ios DEVICE="$SIM_UDID" tool/mock-server/scripts/flutter-e2e.sh
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mock-server-log-ios
-          path: build/mock-server.log
-```
+모든 잡이 같이 하는 것:
+
+- `actions/checkout`에 `submodules: true`를 줍니다. 서브모듈 저장소가 비공개면 읽을 수 있는 token이 필요합니다.
+- `flutter pub get` 다음에 `dart run mock_server_client:check_e2e_mocks`를 기기보다 먼저 돌립니다. 실패하면 기기를 켜지 않고 끝납니다.
+- 스크립트에 `E2E_STRICT_LOG=1`을 줘서 목 없는 요청을 실패로 칩니다.
+- 스크립트에 경로를 주지 않습니다. `integration_test` 전체를 돌리고, macOS와 웹은 스크립트가 테스트 파일을 묶습니다.
+- `if: always()`로 `build/mock-server.log`를 artifact로 올립니다.
 
 잡마다 서버가 따로 뜨므로 잡을 늘려 병렬로 돌려도 상태가 섞이지 않습니다.
 
 ### 한계
 
-- **iOS 실기기와 클라우드 기기 팜(Firebase Test Lab 등)은 다루지 않습니다.** 기기의 `127.0.0.1`이 서버가 도는 PC가 아니고, `adb reverse` 같은 방법이 없습니다.
-- **웹은 스크립트가 다루지 않습니다.** `flutter test`는 웹 기기를 지원하지 않습니다. 서버는 CORS를 허용하고 `mock_server_client`는 웹에서도 컴파일되므로, 웹 E2E는 `flutter drive`로 따로 구성합니다.
+- **iOS 실기기와 클라우드 기기 팜(Firebase Test Lab 등)은 다루지 않습니다.** 기기의 `127.0.0.1`이 서버가 도는 PC가 아니고, `adb reverse` 같은 방법이 없습니다. 자세한 이유와 대안은 [iOS 문서의 한계](docs/platforms/ios.md#7-한계)와 [Android 문서의 한계](docs/platforms/android.md#7-한계)에 있습니다.
+- **Windows·Linux 데스크톱은 스크립트가 다루지 않습니다.** `PLATFORM`은 `android`, `ios`, `macos`, `web`만 받습니다.
+- **macOS와 웹은 테스트 파일을 묶어 한 앱 프로세스에서 돌립니다.** 파일 사이에 전역 상태가 이어집니다([테스트 파일을 묶어 돌릴 때](#테스트-파일을-묶어-돌릴-때-macos-웹)).
 - **인터셉터를 거치지 않는 요청은 테스트가 못 잡습니다.** `Image.network`, 다른 HTTP 클라이언트, 네이티브 SDK의 요청이 그렇습니다. 스크립트의 서버 로그 검사가 잡고, `E2E_STRICT_LOG=1`일 때만 실패로 칩니다. 이 검사는 `allowMissing`을 모릅니다.
 - **앱 쪽 상태는 앱이 초기화합니다.** 서버는 티켓의 시나리오와 `_sequence`만 되돌립니다. 토큰, 로컬 DB, secure storage, 전역 싱글턴은 `pumpApp`이나 테스트에서 직접 비웁니다.
-- **동시에 돌릴 때는 기기를 나눕니다.** 실행마다 서버와 포트가 따로 뜨고 `adb reverse`도 그 포트만 쓰므로, 기기가 다르면 Android와 iOS를 함께 돌려도 됩니다. 같은 기기에서 두 실행이 함께 돌면 앱 설치와 실행이 부딪힙니다.
+- **동시에 돌릴 때는 기기를 나눕니다.** 실행마다 서버와 포트가 따로 뜨고 `adb reverse`도 그 포트만 쓰므로, 기기가 다르면 Android와 iOS를 함께 돌려도 됩니다. 같은 기기에서 두 실행을 함께 돌리지는 마세요. 앱 설치와 실행이 부딪힐 수 있습니다. 동시 실행은 어느 쪽도 돌려 보지 않았습니다(확인하지 않음).
 
 ### 이 저장소를 고칠 때
 

@@ -113,7 +113,7 @@
 | C1 | 기동할 때 설정과 포트를 검사하지 않는다 | `load_config`, `create_server`, `main` | 재현함 |
 | C2 | 폴더가 없거나 대소문자가 다른 티켓을 알리지 않는다 | `_handle`의 티켓 처리와 스코프 순회 | 재현함(macOS). Linux는 미확인 |
 | C3 | 오류와 로그로 내부 정보가 새고 로그를 위조할 수 있다 | `read_json`, `Handler.server_version`, `_handle`의 `log()` 호출부 | 재현함 |
-| C4 | 관리 endpoint를 같은 망 어디서나 부를 수 있다 | `CORS` 상수, `_handle`의 관리 endpoint 분기, `Handler._scenario`, `create_server`의 `host` | 재현함 |
+| C4 | 관리 endpoint를 같은 망 어디서나 부를 수 있다 | `CORS` 상수와 `cors_headers`, `_handle`의 관리 endpoint 분기, `Handler._scenario`, `create_server`의 `host` | 재현함 |
 | C5 | 대소문자 구분 없는 파일 시스템에서 시나리오 이름의 대소문자가 어긋난다 | `_handle`의 자동 전환 블록, `Handler._scenario`, `scopes_of` | 재현함(macOS) |
 
 - **C1.** `PORT=abc`와 포트 충돌은 traceback으로 끝난다. `MOCKS_DIR`이 없는 경로여도 경고 없이 떠서 모든 요청에 `{}`를 준다. 다른 프로세스가 `127.0.0.1:<포트>`만 잡고 있으면 `0.0.0.0:<포트>` 바인딩이 성공해서 서버는 뜨지만 `localhost` 요청은 그 프로세스로 간다(macOS).
@@ -126,7 +126,7 @@
   - `Server` 헤더가 `jira-mock-server Python/<버전>`이다. `http.server`가 `server_version` 뒤에 Python 버전을 붙인다.
   - 요청 경로와 티켓 원문을 그대로 로그에 찍는다. 헤더 줄 이어쓰기(obs-fold)로 티켓 값에 줄바꿈이, 경로와 티켓으로 ANSI 이스케이프가 그대로 들어가 가짜 로그 줄을 만들 수 있다.
   - 고칠 방향: 응답에는 mocks 기준 상대 경로만 넣는다. 로그에 찍는 값은 제어 문자를 이스케이프한다. `Server` 헤더에서 Python 버전을 뺀다.
-- **C4.** 관리 endpoint에 인증이 없고 CORS가 `*`이며 바인딩이 `0.0.0.0` 고정이다. 같은 망의 호스트나 개발자가 연 웹페이지가 응답 파일 목록을 읽고, 카운터를 초기화하고, 시나리오를 바꿀 수 있다. `/_mock/reset`은 GET을 포함해 OPTIONS를 뺀 모든 메서드로 동작한다. 바인딩 주소를 바꾸는 설정이 없다.
+- **C4.** 관리 endpoint에 인증이 없고 CORS가 모든 origin을 허용하며 바인딩이 `0.0.0.0` 고정이다. 같은 망의 호스트나 개발자가 연 웹페이지가 응답 파일 목록을 읽고, 카운터를 초기화하고, 시나리오를 바꿀 수 있다. `Origin`이 있는 요청에는 그 값과 `allow-credentials: true`로 답하므로(DESIGN §7.3) 쿠키를 실은 요청의 응답도 읽힌다. 서버는 쿠키를 쓰지 않지만, 응답 파일이 `cookie`·`authorization` 요청 헤더를 응답에 옮기거나 그것으로 응답을 고르면 같은 컴퓨터의 다른 앱이 `localhost`에 심은 쿠키를 그 페이지가 읽거나 응답 차이로 짐작할 수 있다(DESIGN §9). `/_mock/reset`은 GET을 포함해 OPTIONS를 뺀 모든 메서드로 동작한다. 바인딩 주소를 바꾸는 설정이 없다.
   - 고칠 방향: `HOST` 설정을 둔다. `/_mock/reset`은 POST만 받는다.
 - **C5.** 시나리오 폴더가 `up`이고 응답 파일에 `"_mock": {"scenario": "UP"}`이 있을 때(macOS 기본 파일 시스템):
   - 서버는 `UP`을 저장하고 "폴더가 없어 응답은 그대로"라고 경고한다. `list_scenarios`가 돌려준 실제 이름 `up`과 문자열로 비교하기 때문이다.

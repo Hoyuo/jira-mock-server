@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:mock_server_client/mock_server_client.dart';
 import 'package:test/test.dart';
 
@@ -139,7 +140,104 @@ void main() {
       await expectLater(
           m.reset(),
           throwsA(isA<MockServerException>()
-              .having((e) => e.message, 'message', contains('닿지 않음'))));
+              .having((e) => e.message, 'message', contains('닿지 않음'))
+              .having(
+                  (e) => e.message, 'message', contains('Connection refused'))
+              .having((e) => e.message, 'message',
+                  contains('\n힌트: 127.0.0.1:9 에 서버가 없다'))
+              .having((e) => e.message, 'message',
+                  contains('adb reverse tcp:9 tcp:9'))
+              .having((e) => e.message, 'message',
+                  contains('scripts/flutter-e2e.sh'))));
+    });
+
+    test('연결은 됐는데 헤더 전에 닫히면(adb reverse 만 있고 서버 없음) 같은 힌트', () async {
+      // adb reverse 는 걸렸는데 PC 쪽 포트에 서버가 없을 때 기기에서 보이는 모양을 만든다.
+      // 요청 헤더를 다 읽고 응답 없이 정상 종료한다. 읽기 전에 destroy 하면 Connection reset by peer 가 된다
+      final dead = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      dead.listen((s) {
+        final got = <int>[];
+        s.listen((data) {
+          got.addAll(data);
+          if (latin1.decode(got).contains('\r\n\r\n')) s.close();
+        });
+      });
+      addTearDown(dead.close);
+      final m = MockServer(baseUrl: Uri.parse('http://127.0.0.1:${dead.port}'))
+        ..useTicket('ATT-104');
+      await expectLater(
+          m.reset(),
+          throwsA(isA<MockServerException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                  contains('Connection closed before full header'),
+                  contains('\n힌트: 127.0.0.1:${dead.port} 에 서버가 없다'),
+                  contains('adb reverse tcp:${dead.port} tcp:${dead.port}')))));
+    });
+
+    /// [error] 를 던지는 클라이언트로 reset 을 불러 예외 메시지를 돌려준다.
+    Future<String> failWith(String url, String error) async {
+      final m = MockServer(
+          baseUrl: Uri.parse(url),
+          client: MockClient(
+              (req) async => throw http.ClientException(error, req.url)))
+        ..useTicket('ATT-104');
+      try {
+        await m.reset();
+      } on MockServerException catch (e) {
+        return e.message;
+      }
+      fail('예외가 나야 함');
+    }
+
+    test('errno 1(Operation not permitted)이면 macOS entitlements 힌트', () async {
+      // docs/platforms/macos.md 의 실제 오류 문구
+      final msg = await failWith(
+          'http://127.0.0.1:55290',
+          'SocketException: Connection failed (OS Error: Operation not '
+              'permitted, errno = 1), address = 127.0.0.1, port = 55290');
+      expect(msg, startsWith('목 서버에 닿지 않음: http://127.0.0.1:55290 ('));
+      expect(msg, contains('\n힌트: macOS 라면 앱 샌드박스가'));
+      expect(msg, contains('DebugProfile.entitlements'));
+      expect(msg, contains('com.apple.security.network.client'));
+    });
+
+    test('10.0.2.2 면 오류와 상관없이 에뮬레이터 전용 주소라는 힌트', () async {
+      // 값: 연결 거부처럼 서버가 없다는 뜻인 오류인가
+      final cases = {
+        'SocketException: Connection timed out, host: 10.0.2.2, port: 3000':
+            false,
+        'Insecure HTTP is not allowed by platform: http://10.0.2.2:3000/_mock/reset':
+            false,
+        'SocketException: Connection refused (OS Error: Connection refused, '
+            'errno = 111), address = 10.0.2.2, port = 41234': true,
+      };
+      for (final MapEntry(key: error, value: noServer) in cases.entries) {
+        final msg = await failWith('http://10.0.2.2:3000', error);
+        expect(msg, contains('\n힌트: 10.0.2.2 는 Android 에뮬레이터 안에서만'));
+        expect(msg, contains('adb reverse tcp:3000 tcp:3000'));
+        expect(msg, contains('MOCK_BASE_URL=http://127.0.0.1:3000'));
+        expect(msg.contains('3000 번 포트에 서버가 없다'), noServer, reason: error);
+      }
+    });
+
+    test('짐작할 수 없는 오류에는 힌트를 붙이지 않는다', () async {
+      final cases = {
+        // 웹의 실패. 원인(서버 없음, CORS)을 브라우저가 숨긴다
+        'http://127.0.0.1:59675': 'Failed to fetch',
+        // 루프백이 아닌 주소의 connection refused. errno = 111 은 errno 1 이 아니다
+        'http://192.168.0.10:3000':
+            'SocketException: Connection refused (OS Error: Connection '
+                'refused, errno = 111), address = 192.168.0.10, port = 3000',
+      };
+      for (final MapEntry(key: url, value: error) in cases.entries) {
+        final msg = await failWith(url, error);
+        expect(
+            msg,
+            '목 서버에 닿지 않음: $url (ClientException: $error, '
+            'uri=$url/_mock/reset)');
+      }
     });
 
     test('recordResponse: none 만 기록, 메서드 대문자, 쿼리 제거', () {

@@ -47,7 +47,11 @@ CORS = {
     "access-control-allow-methods": ", ".join(METHODS) + ", OPTIONS",
     "access-control-allow-headers": "*",
     "access-control-expose-headers": ", ".join(DIAG_HEADERS),
+    "vary": "Origin",
 }
+# 응답 헤더로 돌려줄 수 있는 Origin 모양: http(s)://호스트[:포트]. 호스트는 이름, IPv4, [IPv6].
+# 이 모양이 아니면("null", 다른 scheme, 줄바꿈이 든 값) 돌려주지 않고 "*" 를 쓴다.
+ORIGIN_RE = re.compile(r"^https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$")
 TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")  # HTTP 헤더 이름에 쓸 수 있는 글자(RFC 9110 token)
 HEX_RE = re.compile(rb"^[0-9A-Fa-f]+$")
 DIGITS_RE = re.compile(r"^[0-9]+$")
@@ -89,6 +93,17 @@ def header_names(value):
         if TOKEN_RE.match(name) and name not in out:
             out.append(name)
     return out
+
+
+def cors_headers(origin):
+    """요청의 Origin 값에 맞춘 CORS 응답 헤더.
+    브라우저는 자격 증명(쿠키, withCredentials)이 실린 요청에 "*" 를 받아 주지 않는다.
+    그래서 Origin 이 있으면 그 값을 그대로 허용하고 Allow-Credentials 를 단다. 없거나 ORIGIN_RE 모양이 아니면 "*" 다.
+    응답이 Origin 에 따라 달라지므로 Vary: Origin 은 Origin 이 없을 때도 단다(캐시가 "*" 응답을 다른 Origin 에 주지 않게)."""
+    origin = (origin or "").strip()
+    if not ORIGIN_RE.fullmatch(origin):
+        return dict(CORS)
+    return {**CORS, "access-control-allow-origin": origin, "access-control-allow-credentials": "true"}
 
 
 def load_config(port=None, mocks_dir=None, ticket_header=None, quiet=False):
@@ -359,6 +374,10 @@ def make_handler(config):
         def log_message(self, *args):  # 기본 접근 로그는 끄고 아래 log() 로 남긴다
             pass
 
+        def _cors(self):
+            """이 요청의 Origin 에 맞춘 CORS 헤더. 응답마다 이것을 바탕으로 쓴다. _mock.headers 는 그 뒤에 합쳐져 이긴다."""
+            return cors_headers(self.headers.get("origin"))
+
         def _send(self, status, headers, body=_MISSING):
             headers = dict(headers)
             if isinstance(body, bytes):
@@ -430,24 +449,24 @@ def make_handler(config):
         def _scenario(self, method, ticket, name):
             """GET /_mock/scenario: 지금 상태, POST /_mock/scenario/{이름}: 고르기, DELETE /_mock/scenario: 기본으로."""
             if not ticket:
-                return self._send(400, CORS, {"mockError": f"시나리오는 티켓마다 고른다: {config['ticket_header']} 헤더가 필요함"})
+                return self._send(400, self._cors(), {"mockError": f"시나리오는 티켓마다 고른다: {config['ticket_header']} 헤더가 필요함"})
             available = list_scenarios(mocks_dir, ticket)
             if method == "GET" and not name:
-                return self._send(200, CORS, {"ticket": ticket, "scenario": scenarios.get(ticket), "scenarios": available})
+                return self._send(200, self._cors(), {"ticket": ticket, "scenario": scenarios.get(ticket), "scenarios": available})
             if method == "POST" and name:
                 if name not in available:
-                    return self._send(404, CORS, {
+                    return self._send(404, self._cors(), {
                         "mockError": f"시나리오 폴더가 없음: {ticket}/{SCENARIOS_DIR}/{name}", "scenarios": available})
                 with lock:
                     scenarios[ticket] = name
                 log(f"scenario: {ticket} -> {name}")
-                return self._send(200, CORS, {"ticket": ticket, "scenario": name})
+                return self._send(200, self._cors(), {"ticket": ticket, "scenario": name})
             if method == "DELETE" and not name:
                 with lock:
                     scenarios.pop(ticket, None)
                 log(f"scenario: {ticket} -> (기본)")
-                return self._send(200, CORS, {"ticket": ticket, "scenario": None})
-            return self._send(405, CORS, {
+                return self._send(200, self._cors(), {"ticket": ticket, "scenario": None})
+            return self._send(405, self._cors(), {
                 "mockError": "GET /_mock/scenario, POST /_mock/scenario/{이름}, DELETE /_mock/scenario 만 된다"})
 
         def _handle(self):
@@ -463,18 +482,19 @@ def make_handler(config):
             except BodyError as e:
                 log(f"400 {method} {pathname}: {e}")
                 self.close_connection = True
-                return self._send(400, {**CORS, "connection": "close"}, {"mockError": str(e)})
+                return self._send(400, {**self._cors(), "connection": "close"}, {"mockError": str(e)})
 
             if method == "OPTIONS":
                 # CORS preflight. 브라우저가 보내겠다고 한 요청 헤더를 그대로 허용한다.
-                # allow-headers 의 "*" 는 Authorization 을 포함하지 않아서(Fetch 표준) 이름을 돌려준다.
+                # allow-headers 의 "*" 는 Authorization 을 포함하지 않고, 자격 증명이 실린 요청에서는 와일드카드가 아니라
+                # 글자 그대로의 "*" 로 읽힌다(Fetch 표준). 그래서 요청한 이름을 돌려준다. Origin 처리는 _cors 가 한다.
                 asked = header_names(self.headers.get("access-control-request-headers") or "")
                 allow = ", ".join(asked) if asked else CORS["access-control-allow-headers"]
-                return self._send(204, {**CORS, "access-control-allow-headers": allow})
+                return self._send(204, {**self._cors(), "access-control-allow-headers": allow})
 
             if ticket and not TICKET_RE.match(ticket):
                 log(f"400 {method} {pathname} ticket={raw_ticket} (형식 오류)")
-                return self._send(400, CORS, {"mockError": f'티켓 형식이 아님: "{raw_ticket}" (예: PROJ-123)'})
+                return self._send(400, self._cors(), {"mockError": f'티켓 형식이 아님: "{raw_ticket}" (예: PROJ-123)'})
 
             # 관리용 endpoint
             if pathname == "/_mock/routes":
@@ -490,7 +510,7 @@ def make_handler(config):
                         for s in list_scenarios(mocks_dir, t):
                             scope = f"{t}/{SCENARIOS_DIR}/{s}"
                             result[scope] = list_routes(os.path.join(mocks_dir, scope))
-                return self._send(200, CORS, result)
+                return self._send(200, self._cors(), result)
             if pathname == "/_mock/reset":
                 with lock:
                     if ticket:  # 그 티켓의 _sequence 카운터와 시나리오만. 다른 티켓은 그대로 둔다
@@ -501,14 +521,14 @@ def make_handler(config):
                         counters.clear()
                         scenarios.clear()
                 log(f"reset: {ticket or '모든 티켓'} (_sequence 카운터, 시나리오)")
-                return self._send(200, CORS, {"reset": True, "ticket": ticket or None})
+                return self._send(200, self._cors(), {"reset": True, "ticket": ticket or None})
             if pathname == "/_mock/scenario" or pathname.startswith("/_mock/scenario/"):
                 return self._scenario(method, ticket, unquote(pathname[len("/_mock/scenario"):].strip("/")))
 
             try:
                 segments = segments_of(pathname)
             except MockError as e:
-                return self._send(400, CORS, {"mockError": str(e)})
+                return self._send(400, self._cors(), {"mockError": str(e)})
 
             try:
                 req = {
@@ -540,12 +560,12 @@ def make_handler(config):
                 # 정의되지 않은 endpoint는 200 + 빈 JSON. 콘솔과 x-mock-file 헤더로만 알린다.
                 if not found:
                     log(f"200 {method} {pathname} ticket={who} -> (없음, {{}})")
-                    return self._send(200, {**CORS, "x-mock-file": "none", "x-mock-scope": "none", **scenario_header}, {})
+                    return self._send(200, {**self._cors(), "x-mock-file": "none", "x-mock-scope": "none", **scenario_header}, {})
 
                 file, scope, ctx, meta, body = found
                 status = int(meta.get("status", 200))
                 rel = os.path.relpath(file, mocks_dir).replace(os.sep, "/")
-                headers = {**CORS, "x-mock-file": rel, "x-mock-scope": scope, **scenario_header}
+                headers = {**self._cors(), "x-mock-file": rel, "x-mock-scope": scope, **scenario_header}
                 switch_to = meta.get("scenario", _MISSING)  # 이 응답을 보낸 뒤 고를 시나리오. null 이면 기본으로
                 if switch_to is not _MISSING and switch_to is not None and not (
                         isinstance(switch_to, str) and SCENARIO_RE.fullmatch(switch_to)):
@@ -590,7 +610,7 @@ def make_handler(config):
                 return self._send(status, headers, body)
             except Exception as e:  # noqa: BLE001 — 목 서버는 죽지 않고 원인을 응답으로 알린다
                 log(f"500 {method} {pathname}: {e}")
-                return self._send(500, CORS, {"mockError": str(e)})
+                return self._send(500, self._cors(), {"mockError": str(e)})
 
         do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _handle
 

@@ -110,10 +110,48 @@ class MockServer {
       if (withTicket) req.headers.addAll(headers);
       return await http.Response.fromStream(await client.send(req));
     } catch (e) {
-      throw MockServerException('목 서버에 닿지 않음: $baseUrl ($e)');
+      // 첫 줄은 OS별 문서가 그대로 인용하므로 바꾸지 않는다. 짐작 가는 원인은 다음 줄에 붙인다.
+      final hint = _connectionHint('$e');
+      throw MockServerException(
+          '목 서버에 닿지 않음: $baseUrl ($e)${hint == null ? '' : '\n힌트: $hint'}');
     } finally {
       if (_client == null) client.close();
     }
+  }
+
+  static final RegExp _errno1 = RegExp(r'errno = 1\b');
+  static const Set<String> _loopback = {'127.0.0.1', 'localhost', '::1'};
+
+  /// 연결 오류 문자열과 [baseUrl] 로 짐작 가는 원인과 고칠 곳을 고른다. 모르면 null.
+  /// 웹에서도 돌아야 하므로 dart:io 의 예외 타입이 아니라 오류 문자열을 본다.
+  String? _connectionHint(String error) {
+    final host = baseUrl.host;
+    final port = baseUrl.port;
+    if (error.contains('Operation not permitted') || _errno1.hasMatch(error)) {
+      return 'macOS 라면 앱 샌드박스가 연결을 막은 것이다. '
+          'macos/Runner/DebugProfile.entitlements 에 '
+          'com.apple.security.network.client 를 true 로 넣는다 '
+          '(테스트는 Debug 빌드라 Release.entitlements 에만 넣으면 안 된다)';
+    }
+    final noServer = error.contains('Connection refused') ||
+        error.contains('Connection closed before full header') ||
+        error.contains('Connection reset by peer');
+    if (host == '10.0.2.2') {
+      return '10.0.2.2 는 Android 에뮬레이터 안에서만 PC 를 가리키는 주소다. '
+          '${noServer ? '에뮬레이터라면 PC 의 $port 번 포트에 서버가 없다. ' : ''}'
+          'USB 실기기·iOS·데스크톱·웹에는 이 주소가 없다. 실기기는 '
+          'adb reverse tcp:$port tcp:$port 를 걸고 '
+          '--dart-define=MOCK_BASE_URL=http://127.0.0.1:$port 로 넘긴다. '
+          'scripts/flutter-e2e.sh 로 돌리면 둘 다 해 준다';
+    }
+    if (_loopback.contains(host) && noServer) {
+      return '$host:$port 에 서버가 없다. 서버를 띄우지 않았거나 '
+          'MOCK_BASE_URL 의 포트가 서버 포트와 다르다. Android 라면 기기의 '
+          '127.0.0.1 은 기기 자신이므로 그 포트의 adb reverse '
+          '(adb reverse tcp:$port tcp:$port)가 없어도 이렇다. '
+          'scripts/flutter-e2e.sh 로 돌리면 서버, 포트, adb reverse 를 맞춰 준다';
+    }
+    return null;
   }
 
   /// 응답 본문을 JSON 객체로 읽는다. jira-mock-server 가 아니면 여기서 걸린다.

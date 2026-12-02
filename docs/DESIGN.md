@@ -24,7 +24,7 @@ Android, iOS, 웹 앱의 E2E 테스트에는 정해진 응답을 주는 서버�
 | G1 | 작업끼리 독립 | 티켓 헤더가 응답 폴더를 고른다. 독립의 범위는 §3.4 |
 | G2 | endpoint 하나가 파일 하나 | `<endpoint>.<METHOD>.json` (§5.2) |
 | G3 | 공통 응답 위에 티켓, 티켓 위에 시나리오를 겹친다 | 스코프 순서(§5.1). 시나리오는 직접 고르기(§8.1)와 자동 전환(§6.4)으로 바꾼다 |
-| G4 | 플랫폼과 무관(Android, iOS, 웹) | HTTP와 헤더 하나, CORS 전체 허용, `0.0.0.0` 바인딩 |
+| G4 | 플랫폼과 무관(Android, iOS, 웹) | HTTP와 헤더 하나, CORS 전체 허용(쿠키를 싣는 요청 포함, §7.3), `0.0.0.0` 바인딩 |
 | G5 | 설치 없이 실행 | Python 3.8 이상 표준 라이브러리만 쓰는 파일 하나 |
 | G6 | 고치면 바로 반영 | 요청마다 파일을 다시 읽는다(캐시 없음) |
 | G7 | 어떤 파일이 응답했는지 추적 | 진단 헤더, 한 줄 로그, `/_mock/routes` (§8) |
@@ -50,7 +50,7 @@ Android, iOS, 웹 앱의 E2E 테스트에는 정해진 응답을 주는 서버�
 - **L6. `_sequence`와 시나리오는 티켓 단위다(D11, D15).** 같은 티켓으로 여러 기기나 테스트가 동시에 붙으면 `_sequence` 순서가 섞이고, 한쪽이 바꾼 시나리오를 다른 쪽도 받는다. Android와 iOS의 E2E가 같은 티켓으로 함께 돌 때가 그렇다. 기기마다 다른 티켓을 쓰면 섞이지 않는다.
 - **L7. 본문 비교의 범위.** multipart는 필드 단위로 비교할 수 없고 배열은 일부만 맞출 수 없다.
 - **L8. `_mock.file`은 Range를 지원하지 않는다.** 구간 요청이 필요한 동영상 재생에는 쓸 수 없다.
-- **L9. HTTP만 지원한다.** Android 9 이상은 평문 HTTP를 기본으로 막으므로 앱에 예외 설정(네트워크 보안 설정의 `domain-config`)이 필요하다. Android 17(API 37) 이상은 `localhost`·`127.0.0.1`만 따로 설정 없이 허용하고, 에뮬레이터의 `10.0.2.2`는 여전히 설정이 필요하다. iOS의 ATS는 iOS 17부터 IP 주소로의 연결도 기본으로 막으므로, URLSession 계열 클라이언트로 IP 주소에 붙으려면 `NSAllowsLocalNetworking`이나 `NSExceptionDomains`가 필요하다. 앱 쪽 설정은 [README의 앱 쪽 설정](../README.md#앱-쪽에-한-번-해-두는-것)에 있다.
+- **L9. HTTP만 지원한다.** Android 9 이상은 평문 HTTP를 기본으로 막으므로 앱에 예외 설정(네트워크 보안 설정의 `domain-config`)이 필요하다. Android 17(API 37) 이상은 `localhost`·`127.0.0.1`만 따로 설정 없이 허용하고, 에뮬레이터의 `10.0.2.2`는 여전히 설정이 필요하다. iOS의 ATS는 URLSession 계열 클라이언트(`cupertino_http` 등)에만 걸리고 Dio 기본 어댑터(dart:io)에는 걸리지 않는다. iOS 27.2 시뮬레이터에서 `cupertino_http`는 ATS 설정 없이 `127.0.0.1`과 `localhost`에 붙었고, 루프백이 아닌 평문 HTTP 주소는 `code=-1022`로 막혔으며 `NSAllowsLocalNetworking`을 넣어도 그대로였다. 다른 iOS 런타임은 확인하지 않음이다. 앱 쪽 설정과 각 OS에서 실제로 확인한 동작은 OS별 문서([Android](platforms/android.md#android-전용-평문-http-허용-debugprofile만), [iOS](platforms/ios.md#3-3-선택-urlsession-계열-클라이언트-ats-예외-debug만), [macOS](platforms/macos.md#3-2-macos-debugprofileentitlements에-네트워크-클라이언트-권한))에 있다. 목록은 [README의 OS별 안내](../README.md#os별-안내)에 있다.
 - **L10. 루트 경로에는 응답을 둘 수 없다(D2).** `<endpoint>.<METHOD>.json`에서 endpoint가 비면 파일 이름이 없다. `GET /`는 항상 "없음"(200 `{}`)이다.
 
 ## 2. 용어
@@ -89,10 +89,10 @@ Android, iOS, 웹 앱의 E2E 테스트에는 정해진 응답을 주는 서버�
 | `test_server.py` | 실제 소켓으로 요청을 보내는 통합 테스트와 실행 스크립트 테스트 (§11) |
 | `mocks/` | 응답 파일. 저장소에 든 것은 샘플이다 |
 | `bruno/` | 샘플 `mocks/`에 요청을 보내 보는 Bruno 컬렉션. 쓰는 법은 [README의 Bruno 절](../README.md#bruno로-보내-보기) |
-| `docs/` | 이 문서와 KNOWN-ISSUES |
+| `docs/` | 이 문서와 KNOWN-ISSUES. `docs/platforms/`는 OS별 Flutter E2E 안내([Android](platforms/android.md), [iOS](platforms/ios.md), [macOS](platforms/macos.md), [웹](platforms/web.md)) |
 | `packages/mock_server_client/` | 순수 Dart 관리 API 클라이언트(`MockServer`)와 목 폴더 검사기(`check_e2e_mocks`). 검사기는 서버 규칙(`METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`)을 복사해 쓴다 |
 | `packages/mock_server_flutter/` | Flutter integration_test 접착 코드(`mockInterceptor`, `e2eTest`, `waitFor`). 쓰는 법은 [README의 Flutter 절](../README.md#flutter-앱에서-쓰기-e2e) |
-| `scripts/flutter-e2e.sh` | 앱 루트에서 그대로 부르는 실행 스크립트. 빈 포트로 서버를 띄우고 `flutter test`를 돌린다 |
+| `scripts/flutter-e2e.sh` | 앱 루트에서 그대로 부르는 실행 스크립트. 빌드 전에 기기를 확인하고, 빈 포트로 서버를 띄우고 `flutter test`를 돌린다. 웹은 chromedriver를 띄우고 `flutter drive`를 돌린다. macOS에서 테스트 파일이 둘 이상인 폴더와 모든 웹 실행은 테스트 파일을 묶는 진입 파일(웹은 드라이버 파일도)을 만들어 돌리고 끝나면 지운다. 쓰는 법은 [README의 실행](../README.md#실행) |
 
 ### 3.2 `server.py`의 층
 
@@ -344,7 +344,7 @@ README에 없고 평소에는 만나지 않는 동작이다.
 
 - 상태 코드는 `int(_mock.status)`이고 기본 200이다. 범위는 검사하지 않는다(B6).
 - `delayMs`가 있으면 그만큼 기다린다. `_mock.file` 응답에도 적용된다.
-- 응답 헤더는 CORS 헤더 4개 → 진단 헤더(§8.2) → `_mock.headers` 순으로 합친다. 같은 이름을 소문자로 쓰면 뒤의 것이 이긴다(A3).
+- 응답 헤더는 CORS 헤더(§7.3) → 진단 헤더(§8.2) → `_mock.headers` 순으로 합친다. 같은 이름을 소문자로 쓰면 뒤의 것이 이긴다(A3).
 - `_mock.headers`를 합치기 직전에 `access-control-expose-headers`에 `_mock.headers`의 이름을 더한다(§7.3). `_mock.headers`에 이 헤더를 직접 쓰면 그 값이 이긴다.
 - 상태 코드가 204면 본문을 지운다. 다른 상태 코드는 본문을 그대로 둔다(A4).
 
@@ -391,7 +391,11 @@ multipart는 해석하지 않는다. 원문 문자열로 남으므로 `contains`
 | 그 밖(객체, 배열, 숫자, null) | 2칸 들여쓴 JSON | `application/json; charset=utf-8` |
 
 - 항상 `content-length`를 단다. HEAD에는 헤더만 보낸다.
-- 서버가 만드는 모든 응답에 CORS 헤더 4개(`access-control-allow-origin: *`, `-allow-methods: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS`, `-allow-headers: *`, `-expose-headers: x-mock-file, x-mock-scope, x-mock-scenario`)를 붙인다. 두 경우에는 값이 달라진다.
+- 서버가 만드는 모든 응답에 CORS 헤더(`access-control-allow-origin: *`, `-allow-methods: GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS`, `-allow-headers: *`, `-expose-headers: x-mock-file, x-mock-scope, x-mock-scenario`, `vary: Origin`)를 붙인다. 응답마다 `Handler._cors`(`cors_headers`)가 요청의 `Origin`을 보고 만든다. 세 경우에는 값이 달라진다.
+  - 요청에 `Origin`이 있고 `http(s)://호스트[:포트]` 모양(`ORIGIN_RE`, 호스트는 이름·IPv4·`[IPv6]`)이면 `allow-origin`에 그 값을 그대로 쓰고 `access-control-allow-credentials: true`를 더한다. 브라우저는 쿠키나 `withCredentials`를 실은 요청에 `allow-origin: *`를 받아 주지 않기 때문이다. preflight도, 본문 오류 400도 같다. `Origin`이 없거나 이 모양이 아니면(`null`, `file://`, 경로가 붙은 값, 줄바꿈이 든 값) 예전처럼 `*`이고 `allow-credentials`는 없다.
+  - `vary: Origin`은 `Origin`이 없는 응답에도 단다. 같은 URL의 응답이 `Origin`에 따라 달라지므로, 캐시가 `*` 응답을 쿠키 요청에 내주지 않게 하려는 것이다. `_mock.headers`에 `vary`를 쓰면 그 값이 이긴다.
+  - 쿠키를 실은 요청에서 브라우저는 `allow-headers`, `expose-headers`, `allow-methods`의 `*`를 와일드카드가 아니라 글자 그대로 읽는다(Fetch 표준). 그래서 메서드와 노출 헤더는 이름을 나열하고, preflight는 요청한 헤더 이름을 돌려준다(아래). `*`로 줄이면 쿠키 요청이 깨진다. preflight의 `allow-headers`만 `*`로 바꾼 서버로 Chrome 157에서 돌려 보니, `X-Jira-Ticket`을 붙인 쿠키 요청은 `Failed to fetch`였고 헤더를 붙이지 않은(preflight 없는) 쿠키 요청은 200이었다. `allow-methods`와 `expose-headers`의 `*`는 확인하지 않음이다.
+  - Chrome 157 headless에서 다른 포트의 페이지가 `fetch(…, {credentials: 'include'})`(티켓 헤더를 붙여 preflight가 나가는 것과 안 나가는 것)와 `XMLHttpRequest.withCredentials = true`로 부르는 것을 돌렸다. 바꾸기 전 서버(`v0.1.0`)는 셋 다 실패(`fetch`는 `TypeError: Failed to fetch`, XHR은 `error` 이벤트)했고 쿠키 없는 `fetch`만 200이었다. 바꾼 뒤에는 넷 다 200이었다. 다른 브라우저는 확인하지 않음이다.
   - preflight(OPTIONS) 응답의 `allow-headers`는 요청의 `Access-Control-Request-Headers`에 든 이름을 소문자로 바꿔 그대로 돌려준다. `*`는 Fetch 표준상 `Authorization`을 포함하지 않기 때문이다. 헤더 이름 모양(RFC 9110 token)이 아닌 값은 버리고(`header_names`), 남는 이름이 없으면 `*`다.
   - 응답 파일을 찾은 응답의 `expose-headers`는 진단 헤더 셋 뒤에 `_mock.headers`의 이름(소문자, 중복 없이)을 더한다. 그래서 `_mock.headers`로 준 헤더도 브라우저 JS에서 읽힌다.
 - 값이 여러 개인 헤더는 쓸 수 없다(A7).
@@ -502,8 +506,13 @@ multipart는 해석하지 않는다. 원문 문자열로 남으므로 `contains`
   - 경로: `segments_of`가 `.`이나 `..`인 세그먼트와 `/`, `\`, NUL이 든 세그먼트를 거부한다. URL 디코딩 뒤에 검사하므로 `%2e%2e`, `%2F`도 걸린다. 통과한 세그먼트도 경로에 이어 붙이지 않는다. `match_route`는 폴더에 실제로 있는 이름과 비교해서 같은 것만 연다.
   - `_mock.file`: 응답 파일 작성자가 쓰는 값이지만 `realpath` 결과가 mocks 폴더 밖이면 거부한다. 심볼릭 링크와 절대 경로도 걸린다.
 - 요청 값은 응답 본문에 치환되어 들어가고 다시 해석되지 않는다(예외는 B5).
-- 요청에서 비롯되어 응답 헤더로 가는 값은 검사를 통과한 티켓(`x-mock-scope`), 실제 폴더에 맞은 경로(`x-mock-file`), 시나리오 이름(`x-mock-scenario`), preflight의 `access-control-allow-headers`뿐이다. 마지막 것은 요청의 `Access-Control-Request-Headers`에서 헤더 이름 모양인 것만 고른 값이라(§7.3) 줄바꿈이 들어갈 수 없다. `_mock.headers`와 `_mock.file`의 Content-Type은 신뢰하는 입력인 응답 파일에서 온다. 시나리오 이름은 실제 폴더 목록에 있는 이름(직접 고르기)이거나 응답 파일 작성자가 쓴 이름(자동 전환)이고, 둘 다 이름 규칙(§5.1)을 전체 일치로 통과한 값이다.
+- 요청에서 비롯되어 응답 헤더로 가는 값은 검사를 통과한 티켓(`x-mock-scope`), 실제 폴더에 맞은 경로(`x-mock-file`), 시나리오 이름(`x-mock-scenario`), preflight의 `access-control-allow-headers`, `access-control-allow-origin`뿐이다. `allow-headers`는 요청의 `Access-Control-Request-Headers`에서 헤더 이름 모양인 것만 고른 값이고, `allow-origin`은 요청의 `Origin`이 `ORIGIN_RE`에 전체 일치할 때만 그 값이다(§7.3). 둘 다 줄바꿈이 들어갈 수 없다. `_mock.headers`와 `_mock.file`의 Content-Type은 신뢰하는 입력인 응답 파일에서 온다. 시나리오 이름은 실제 폴더 목록에 있는 이름(직접 고르기)이거나 응답 파일 작성자가 쓴 이름(자동 전환)이고, 둘 다 이름 규칙(§5.1)을 전체 일치로 통과한 값이다.
 - 막지 않는 것: 바인딩, CORS, 관리 endpoint에 제한이 없어서 같은 망의 호스트와 개발자가 연 웹페이지가 응답을 읽고 상태를 바꿀 수 있다(C4). **mocks에 실제 개인정보나 실제 토큰을 넣지 않는다는 것이 전제다.**
+- `Origin`을 되돌려 주고 `allow-credentials: true`를 다는 것(§7.3)은 이 범위를 넓힌다. 개발자가 연 아무 웹페이지나, 쿠키를 실은 요청을 보내고 그 응답까지 읽을 수 있다. 쿠키 없는 요청은 `*`일 때도 이미 그랬다.
+  - 서버 스스로는 쿠키를 만들지도 보지도 않고 인증도 없다. 그래서 서버가 가진 비밀이 새지는 않는다.
+  - 다만 브라우저는 쿠키를 포트가 아니라 호스트로 고른다. 같은 컴퓨터의 다른 앱이 `localhost`나 `127.0.0.1`에 심어 둔 쿠키가 목 서버로 가는 쿠키 요청에도 실린다.
+  - 그 쿠키는 응답 파일이 `{{headers.cookie}}`처럼 요청 헤더를 본문이나 헤더에 옮길 때만 응답에 나오고, 그러면 그 페이지가 읽을 수 있다. `_cases`가 `when.headers`로 쿠키나 `Authorization`을 보고 응답을 고르면 값은 나오지 않아도 응답 차이로 짐작할 수 있다. **응답 파일에서 `cookie`·`authorization` 요청 헤더를 쓰지 않는다**는 것도 전제에 더한다.
+  - Chrome 157 headless에서 확인한 것: `http://127.0.0.1:<포트 A>` 페이지가 `document.cookie`로 심은 쿠키가 `http://127.0.0.1:<포트 B>`의 목 서버로 가는 `credentials: 'include'` 요청에 실렸다. 본문이 `{"c": "{{headers.cookie}}"}`인 응답 파일을 두자, 바꾼 서버에서는 페이지가 그 쿠키 값을 읽었고 `v0.1.0`에서는 요청 자체가 `Failed to fetch`였다. `credentials`를 주지 않은 `fetch`에는 쿠키가 실리지 않았다. 다른 브라우저, `localhost`와 `127.0.0.1` 사이는 확인하지 않음이다.
 - 로그와 오류 메시지로 새는 것은 C3에 있다. 자원 고갈은 A5에 있다.
 
 ## 10. 설계 결정
@@ -519,7 +528,7 @@ multipart는 해석하지 않는다. 원문 문자열로 남으므로 `contains`
 | D9 | 최상위에서는 `_mock`이 있을 때만 `body`를 본문 키로 본다 | 실제 응답에 `body` 필드가 있을 수 있다 | 항목에는 이 보호가 없다(B2) |
 | D11 | `_sequence` 카운터는 메모리에 두고 키에 티켓을 넣는다 | 티켓끼리 섞이지 않게 | L6. 재시작하면 사라진다 |
 | D12 | 예외는 500 오류로 바꾸고 계속 돈다 | 죽지 않고 원인을 응답으로 알린다 | 예외 메시지를 그대로 내보낸다(B6, C3) |
-| D13 | `0.0.0.0` 바인딩과 CORS 전체 허용 | 같은 망의 실기기와 웹 앱이 바로 붙는다 | C4 |
+| D13 | `0.0.0.0` 바인딩과 CORS 전체 허용. `Origin`이 있으면 그 값과 `allow-credentials: true`로 허용 | 같은 망의 실기기와 웹 앱이 바로 붙는다. 쿠키로 인증하는 웹 앱도 붙는다 | C4. 아무 웹페이지나 쿠키 요청의 응답을 읽을 수 있다(§9) |
 | D15 | 시나리오는 티켓 폴더 안의 `_scenarios/<시나리오>/` 스코프이고, 고른 시나리오는 서버가 티켓마다 기억한다 | E2E 중인 앱은 요청 모양을 바꿀 수 없으므로 상태를 서버에 둔다 | L6. 재시작하면 사라진다. 여러 티켓이 시나리오 폴더를 같이 쓸 수 없다 |
 | D16 | 응답 파일의 `_mock.scenario`로 시나리오를 바꾼다(자동 전환) | 테스트가 요청 사이에 끼어들 수 없는 흐름이 있다 | 상태가 요청 순서에 묶인다. 이름 오타는 경고 로그로만 드러난다 |
 
@@ -588,7 +597,8 @@ python3 -m unittest
 - `FlutterE2EScriptTest`(`test_server.py`)는 임시 폴더에 앱 모양(`pubspec.yaml`, `e2e/mocks/`, 저장소를 가리키는 심볼릭 링크 `tool/mock-server`)을 만들고, 받은 인자를 파일에 남기는 가짜 flutter(`FAKE_FLUTTER`)로 스크립트를 상대 경로로 부른다. `bash`와 `curl`이 필요하다.
   - `http_proxy`·`ALL_PROXY`, `~/.curlrc`(`CURL_HOME`)의 프록시와 `connect-to`, `CDPATH`가 있어도 종료 코드 0이고, `flutter test`에 넘긴 인자 순서와 끝난 뒤 서버가 내려갔는지 본다.
   - 가짜 flutter가 목 없는 경로를 요청하면 경고만 하고, `E2E_STRICT_LOG=1`이면 종료 코드 3인지 본다.
-  - 실제 기기, `adb reverse`, Ctrl-C 정리는 다루지 않는다. 이쪽을 바꾸면 Flutter 앱 하나에서 직접 돌려 본다.
+  - 둘 다 `PLATFORM=macos`이고 임시 앱에 `integration_test/` 폴더가 없다. 그래서 대상 경로를 그대로 넘기는 길만 지나고 테스트 파일을 묶지 않는다.
+  - 기기 확인(`check_android_device`, `check_ios_device`)과 `DEVICE` 자동 고르기, 테스트 파일 묶기(진입 파일 만들기, 남은 파일 지우기), `PLATFORM=web`(chromedriver 찾기와 버전 비교, 드라이버 파일, `flutter drive` 인자), 실제 기기, `adb reverse`, Ctrl-C 정리는 다루지 않는다. 이쪽을 바꾸면 Flutter 앱 하나에서 직접 돌려 보고, 기기 확인처럼 빌드 전에 끝나는 것은 가짜 `adb`·flutter·chromedriver로 돌려 본다.
 
 ## 12. 고칠 때 손댈 곳
 
@@ -632,5 +642,7 @@ python3 -m unittest
 | `Server: jira-mock-server` 헤더(`server_version`) | `scripts/flutter-e2e.sh`의 서버 확인 |
 | `x-mock-file: none`, `x-mock-scenario` 헤더 | `MockServer.recordResponse`, `mockInterceptor` |
 | 관리 endpoint의 경로와 응답 JSON | `MockServer`의 `reset`, `scenario`, `currentScenario`, `routes` |
+| `MockServer` 연결 실패 메시지의 첫 줄 `목 서버에 닿지 않음: <baseUrl> (<오류>)` (`MockServer._send`) | `docs/platforms/`의 문제 해결 표가 그대로 인용한다. 원인 짐작은 둘째 줄 `힌트: …`에 붙인다(`MockServer._connectionHint`: errno 1이면 macOS entitlements, 호스트가 `10.0.2.2`면 에뮬레이터 전용 주소, 루프백에서 refused·헤더 전 닫힘·reset이면 서버 없음 또는 `adb reverse` 없음). 웹에서도 돌아야 해서 예외 타입이 아니라 오류 문자열로 고른다 |
+| CORS의 `Origin` 되돌려 주기와 `allow-credentials` (`cors_headers`) | 쿠키나 `withCredentials`로 부르는 웹 앱 |
 | `METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE` | 검사기의 복사본(`lib/src/check.dart`)과 `ticketPattern`. `server_sync_test`가 어긋남을 잡는다 |
 | 환경 변수 `PORT`, `MOCKS_DIR`, `TICKET_HEADER` | `scripts/flutter-e2e.sh` |
