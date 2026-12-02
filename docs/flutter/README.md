@@ -47,11 +47,11 @@ Flutter 앱 저장소가 이 저장소를 **고치지 않고** 그대로 씁니�
 
 ## 처음 한 번: 이 저장소 넣기
 
-**1. 서브모듈을 태그로 고정합니다.** 태그는 이 저장소의 릴리스 태그 중 하나입니다(아래는 `v0.2.1` 예). 이 문서가 설명하는 스크립트(웹, macOS 여러 파일, 기기 확인)는 `v0.2.0`부터 있습니다.
+**1. 서브모듈을 태그로 고정합니다.** 태그는 이 저장소의 릴리스 태그 중 하나입니다(아래는 `v0.2.2` 예). 이 문서가 설명하는 스크립트(웹, macOS 여러 파일, 기기 확인)는 `v0.2.0`부터 있습니다.
 
 ```bash
 git submodule add https://github.com/Hoyuo/jira-mock-server tool/mock-server
-git -C tool/mock-server checkout v0.2.1
+git -C tool/mock-server checkout v0.2.2
 git add .gitmodules tool/mock-server
 ```
 

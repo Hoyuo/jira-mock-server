@@ -212,7 +212,7 @@ curl -X DELETE -H 'X-Jira-Ticket: ATT-104' localhost:3000/_mock/scenario        
 2. Bruno에서 Open Collection으로 `bruno/` 폴더를 엽니다. 스크립트 실행 모드를 물으면 Safe Mode로 충분합니다.
 3. 요청을 하나씩 보내며 응답 헤더 `x-mock-file`을 보거나, 컬렉션을 Run 해서 한 번에 확인합니다.
 
-터미널에서는 `cd bruno && npx -p @usebruno/cli bru run -r`로 같은 테스트를 돌립니다.
+터미널에서는 `cd bruno && npx -p @usebruno/cli bru run -r`로 같은 테스트를 돌립니다. 서버를 따로 띄우지 않고 빈 포트의 서버로 돌리는 것은 [`scripts/check.sh`](#이-저장소를-고칠-때)의 Bruno 단계입니다.
 
 ## 못 하는 것
 
@@ -274,11 +274,34 @@ curl -X POST -H 'X-Jira-Ticket: ATT-101' localhost:3000/attendance/clock-out
 
 ## 이 저장소를 고칠 때
 
-서버나 패키지를 고친 PR은 아래를 모두 통과해야 합니다. 앱 저장소가 쓰는 계약(관리 API, 기동 출력 첫 줄, 로그 줄, 파일 이름 규칙)이 여기에 걸려 있습니다. 자세한 것은 [docs/DESIGN.md](docs/DESIGN.md)의 테스트와 고칠 때 손댈 곳 절에 있습니다.
+CI는 없습니다. 태그를 달기 전에 `scripts/check.sh`를 돌려 모두 통과하는지 봅니다. 앱 저장소가 쓰는 계약(관리 API, 기동 출력 첫 줄, 로그 줄, 파일 이름 규칙)이 여기에 걸려 있습니다. 자세한 것은 [docs/DESIGN.md](docs/DESIGN.md)의 테스트와 고칠 때 손댈 곳 절에 있습니다.
 
 ```bash
-python3 -m unittest
-(cd bruno && npx -p @usebruno/cli bru run -r)                                 # python3 server.py 를 띄운 상태에서
-(cd packages/mock_server_client && dart pub get && dart analyze && dart test)
-(cd packages/mock_server_flutter && flutter pub get && flutter analyze && flutter test)
+scripts/check.sh            # 전부. 어느 폴더에서 불러도 된다
+scripts/check.sh --quick    # Flutter 패키지와 Bruno를 뺀 빠른 확인
 ```
+
+차례로 돌리는 것:
+
+| 단계 | 하는 일 |
+|---|---|
+| 서버 테스트 | `python3 -B -m unittest` |
+| mock_server_client | `dart pub get`, `dart analyze --fatal-infos`, `dart format` 검사, `dart test` |
+| mock_server_flutter | `flutter pub get`, `flutter analyze --fatal-infos`, `dart format` 검사, `flutter test` |
+| Bruno 계약 | 빈 포트로 `server.py`를 띄우고 `bruno/` 컬렉션을 같은 서버에 두 번 돌린다. 3000번 포트는 쓰지 않는다 |
+| 문서 링크 | README와 `docs/` 아래 문서의 상대 링크와 앵커(`scripts/check_links.py`) |
+| 셸 문법 | `scripts/*.sh`에 `bash -n` |
+| shellcheck | `scripts/*.sh`에 `shellcheck -S warning` |
+
+하나가 실패해도 나머지를 돌리고 끝에 통과·실패·건너뜀과 걸린 시간을 표로 보여 줍니다. 실패가 없으면 종료 코드 0입니다.
+
+미리 설치할 것:
+
+- Python 3.8 이상. 다른 실행 파일은 `PYTHON=<경로>`로 줍니다.
+- Dart·Flutter SDK. PATH에 없으면 `fvm dart`·`fvm flutter`를 씁니다. `DART`, `FLUTTER`로 직접 줄 수도 있습니다.
+- Bruno CLI: `npm i -g @usebruno/cli`. 설치하지 않고 `CHECK_BRU_NPX=1`로 npx에서 받아 써도 됩니다. 다른 위치의 bru는 `BRU=<경로>`로 줍니다.
+- shellcheck(선택): `brew install shellcheck`.
+
+도구가 없는 단계는 실패가 아니라 건너뜀으로 끝납니다. 표에서 건너뜀이 없는지도 봅니다. `CHECK_STRICT=1 scripts/check.sh`면 건너뛴 단계도 실패로 칩니다. 이때는 shellcheck도 깔려 있어야 합니다. 옵션과 환경 변수는 `scripts/check.sh --help`에 있습니다.
+
+`test_server.py`의 `FlutterE2EScriptTest`는 `PLATFORM=macos`로 스크립트를 부르므로 macOS에서만 통과합니다. 다른 OS에서는 건너뛰지 않고 실패합니다.

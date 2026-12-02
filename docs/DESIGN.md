@@ -93,6 +93,8 @@ Android, iOS, 웹 앱의 E2E 테스트에는 정해진 응답을 주는 서버�
 | `packages/mock_server_client/` | 순수 Dart 관리 API 클라이언트(`MockServer`)와 목 폴더 검사기(`check_e2e_mocks`). 검사기는 서버 규칙(`METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`)을 복사해 쓴다 |
 | `packages/mock_server_flutter/` | Flutter integration_test 접착 코드(`mockInterceptor`, `e2eTest`, `waitFor`). 쓰는 법은 [Flutter 공통 문서](flutter/README.md) |
 | `scripts/flutter-e2e.sh` | 앱 루트에서 그대로 부르는 실행 스크립트. 빌드 전에 기기를 확인하고, 빈 포트로 서버를 띄우고 `flutter test`를 돌린다. 웹은 chromedriver를 띄우고 `flutter drive`를 돌린다. macOS에서 테스트 파일이 둘 이상인 폴더와 모든 웹 실행은 테스트 파일을 묶는 진입 파일(웹은 드라이버 파일도)을 만들어 돌리고 끝나면 지운다. 쓰는 법은 [Flutter 공통 문서의 실행](flutter/README.md#실행) |
+| `scripts/check.sh` | 태그를 달기 전에 손으로 돌리는 검사 모음(CI 대신). 서버 테스트, 두 패키지의 analyze·format·test, Bruno 계약, 문서 링크, 셸 검사를 돌리고 표로 모은다(§11) |
+| `scripts/check_links.py` | README와 `docs/` 아래 문서의 상대 링크와 앵커를 본다. `check.sh`가 부른다 |
 
 ### 3.2 `server.py`의 층
 
@@ -582,16 +584,26 @@ python3 -m unittest test_server.MockServerTest.<테스트 이름>     # 하나�
 
 `bruno/` 컬렉션은 저장소의 샘플 mocks를 대상으로 한 확인이다. 실행 방법은 [README의 Bruno 절](../README.md#bruno로-보내-보기)에 있다. 시나리오 폴더(4번)는 맨 앞에서 `ATT-104`를 초기화하므로 여러 번 돌려도 결과가 같다.
 
-README가 약속하는 최소 버전은 Python 3.8이다. CI 설정은 없다.
+README가 약속하는 최소 버전은 Python 3.8이다. 3.8로 돌려 보려면 `PYTHON=<3.8 실행 파일> scripts/check.sh`.
 
-서버나 `packages/`, `scripts/`를 고친 PR은 아래를 모두 통과해야 한다. 앱 저장소가 기대는 계약이 여기에 걸려 있다(§12).
+CI는 두지 않는다. 서버나 `packages/`, `scripts/`, 문서를 고쳤으면 태그를 달기 전에 `scripts/check.sh`(Flutter와 Bruno를 빼려면 `--quick`)를 돌려 실패가 없어야 한다. 앱 저장소가 기대는 계약이 여기에 걸려 있다(§12). 단계는 차례로 돌고, 하나가 실패해도 나머지를 돌린 뒤 통과·실패·건너뜀과 걸린 시간을 표로 보여 준다.
 
-```bash
-python3 -m unittest
-(cd bruno && npx -p @usebruno/cli bru run -r)                                  # python3 server.py 를 띄운 상태에서
-(cd packages/mock_server_client && dart pub get && dart analyze && dart test)
-(cd packages/mock_server_flutter && flutter pub get && flutter analyze && flutter test)
-```
+| 단계 | 명령 | 돌리는 곳 |
+|---|---|---|
+| 서버 테스트 | `python3 -B -m unittest` | 저장소 루트 |
+| mock_server_client | `dart pub get`, `dart analyze --fatal-infos`, `dart format --output=none --set-exit-if-changed .`, `dart test` | `packages/mock_server_client` |
+| mock_server_flutter | `flutter pub get`, `flutter analyze --fatal-infos`, `dart format …`(위와 같다), `flutter test` | `packages/mock_server_flutter` |
+| Bruno 계약 | `PORT=0`, `MOCKS_DIR=<저장소>/mocks`로 `server.py`를 띄우고 첫 줄에서 포트를 읽은 뒤 `bru run -r --noproxy --env-var baseUrl=http://127.0.0.1:<포트>`를 같은 서버에 두 번 | `bruno/` |
+| 문서 링크 | `python3 -B scripts/check_links.py` | 저장소 루트 |
+| 셸 문법 | `scripts/*.sh`마다 `bash -n` | 저장소 루트 |
+| shellcheck | `shellcheck -S warning scripts/*.sh` | 저장소 루트 |
+
+- 명령 찾기: `dart`·`flutter`는 환경 변수 `DART`·`FLUTTER`, 없으면 PATH, 없으면 `fvm dart`·`fvm flutter`(`flutter-e2e.sh`의 `FLUTTER`와 같은 순서). `bru`는 `BRU`, 없으면 PATH, `CHECK_BRU_NPX=1`이면 `npx -y -p @usebruno/cli@<check.sh의 BRU_NPX_VERSION> bru`.
+- 도구를 못 찾은 단계는 건너뜀이고 실패로 치지 않는다. `CHECK_STRICT=1`이면 실패로 친다(`--quick`으로 뺀 단계는 빼고). 환경 변수로 준 명령이 없으면 실패다.
+- Bruno 단계는 서버 로그의 줄 수가 늘었는지도 본다. `--env-var`가 먹지 않아 요청이 컬렉션 기본값(`localhost:3000`)으로 가면 실패로 친다. 서버를 띄울 때 `TICKET_HEADER`는 비운다. 컬렉션은 기본 헤더 `X-Jira-Ticket`을 쓴다.
+- 두 번 돌리는 것은 컬렉션이 되풀이해도 같은 결과인지 보려는 것이다(4번 폴더가 맨 앞에서 `ATT-104`를 초기화한다). bru 4.2.1과 4.4.0으로 돌려 봤다.
+- 띄운 서버와 임시 폴더(`$TMPDIR/jira-mock-check.*`)는 끝날 때와 `INT`·`TERM`을 받았을 때 지운다.
+- `FlutterE2EScriptTest`는 `PLATFORM=macos`로 스크립트를 부르고, 스크립트는 macOS가 아니면 종료 코드 2로 멈춘다. 그래서 서버 테스트 단계는 macOS에서만 통과한다(다른 OS에서는 건너뛰지 않고 실패한다).
 
 - `mock_server_client`의 테스트는 `../../server.py`를 `PORT=0`과 임시 `MOCKS_DIR`로 띄운다(`python3`, 바꾸려면 `PYTHON`). `test/server_sync_test.dart`는 `server.py`의 `METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`가 검사기의 복사본과 같은지 본다.
 - `FlutterE2EScriptTest`(`test_server.py`)는 임시 폴더에 앱 모양(`pubspec.yaml`, `e2e/mocks/`, 저장소를 가리키는 심볼릭 링크 `tool/mock-server`)을 만들고, 받은 인자를 파일에 남기는 가짜 flutter(`FAKE_FLUTTER`)로 스크립트를 상대 경로로 부른다. `bash`와 `curl`이 필요하다.
@@ -618,6 +630,8 @@ python3 -m unittest
 | 동작 변경 전반 | 이 문서의 해당 절과 README. 결함을 고치면 KNOWN-ISSUES에서 그 항목을 지운다 |
 | Dart 클라이언트, 검사기, Flutter 접착 코드 | `packages/` 아래 각 패키지와 그 테스트, Flutter 공통 문서(`docs/flutter/README.md`) |
 | 실행 스크립트 | `scripts/flutter-e2e.sh`, `test_server.py`의 `FlutterE2EScriptTest`, Flutter 공통 문서(`docs/flutter/README.md`)의 실행 절(환경 변수, 종료 코드 표) |
+| 태그 전 검사에 단계 추가 | `scripts/check.sh`의 `step_` 함수와 `STEP_FUNCS`·`STEP_NAMES` 목록, README의 "이 저장소를 고칠 때" 표, §11의 단계 표 |
+| 문서 링크 규칙 | `scripts/check_links.py`(`slugify`, `heading_slugs`). 앵커는 GitHub이 제목에 붙이는 id와 맞춘다 |
 
 시나리오 동작을 바꿀 때 손댈 곳:
 
