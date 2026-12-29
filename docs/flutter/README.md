@@ -301,7 +301,7 @@ python3 tool/mock-server/server.py --check e2e/mocks              # 응답 파�
 | `ATT-104/attendance/today.GET.json: _cases[0].when: 모르는 키 "header" (쓸 수 있는 키: query, body, headers, params, contains)` | `when`의 오타. v0.2.x는 무시해서 그 항목이 모든 요청에 맞았다 | `headers`로 고친다 |
 | `… _mock.status: 200~599 의 정수여야 함: "409"` | 상태 코드를 문자열로 씀. 1xx(`101` 등)도 이 오류다 | `409` |
 | `…/_envelope.json: payload: 본문 자리 "{{body}}" 는 문자열 전체여야 함(다른 글자와 섞을 수 없음): "data={{body}}"` | 껍데기의 본문 자리가 다른 글자와 섞임 | `"payload": "{{body}}"` |
-| `… JSON 파싱 실패: …` | JSON 문법 오류. `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수도 여기에 걸린다(`JSON 파싱 실패: NaN 는 JSON 이 아님 …`, `JSON 파싱 실패: 범위 밖의 수 1e999 …`). 뒤의 문구는 Python 버전마다 다르다 | `check_e2e_mocks`도 같은 파일을 `JSON 이 아님`으로 잡는다. 범위 밖의 수는 문자열로 쓴다 |
+| `… JSON 파싱 실패: …` | JSON 문법 오류. `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수도 여기에 걸린다(`JSON 파싱 실패: NaN 는 JSON 이 아님 …`, `JSON 파싱 실패: 범위 밖의 수 1e999 …`). 짝이 없는 서로게이트(`"\ud800"`)와 200겹을 넘는 중첩도 그렇다. 뒤의 문구는 Python 버전마다 다르다 | `check_e2e_mocks`도 같은 파일을 `JSON 이 아님`으로 잡는다. 범위 밖의 수는 문자열로 쓴다 |
 | `… _mock.file 의 대소문자가 실제와 다름: files/Doc.PDF (doc.pdf 가 있음. 이름은 대소문자까지 같게 쓴다)` | `_mock.file`의 이름이 실제 파일과 대소문자만 다름. v0.2.x는 macOS에서만 보냈다 | 이름을 실제와 같게 쓴다 |
 | `오류: common/users/{id}.GET.json: id: 플레이스홀더 "{{params.id\|integer}}": 모르는 필터 "integer" (쓸 수 있는 필터: int, number, bool, string, default:<값>)` | 필터 이름이 틀림. v0.2.x는 글자 그대로 보냈다 | 괄호 안의 필터로 고친다(`int`). `check_e2e_mocks`도 같은 문구로 잡는다 |
 | `500 GET /users/abc ticket=ATT-104: ATT-104/users/{id}.GET.json: 플레이스홀더 "{{params.id\|int}}": 값 "abc" 를 int 로 바꿀 수 없음` | 앱이 보낸 값을 그 필터로 바꿀 수 없음 | 앱의 요청이나 목의 필터를 고친다 |

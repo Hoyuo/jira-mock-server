@@ -20,7 +20,7 @@ from unittest import mock
 from urllib.parse import quote
 
 import server
-from server import create_server
+from server import MAX_JSON_DEPTH, create_server
 
 SERVER_PY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "server.py")
 # 서버가 읽는 설정 환경 변수. 이 셸에 export 된 값이 결과를 바꾸지 않게 비운다(빈 값은 기본값).
@@ -805,6 +805,44 @@ class MockServerTest(unittest.TestCase):
         self.assertEqual((status, body), (200, {"code": "OK", "data": {"x": "{{body.x}}"}}),
                          "NaN 이 든 요청 본문은 JSON 으로 보지 않는다. 응답은 늘 JSON 이다")
 
+    def test_짝이_없는_서로게이트는_응답_파일이면_JSON_오류이고_요청_본문이면_대체_문자(self):
+        """"\\ud800" 처럼 짝이 없는 서로게이트는 UTF-8 로 쓸 수 없다. 응답을 만들다가 500 이 나지 않게 읽을 때 가린다."""
+        for name, text in (("value", '{"a": ["\\ud800"]}'), ("key", '{"\\udc00": 1}')):
+            self.write(f"ATT-145/{name}.GET.json", text)
+            status, headers, body, _ = self.call("GET", f"/{name}", "ATT-145")
+            self.assertEqual(status, 500, name)
+            self.assertIn(f"ATT-145/{name}.GET.json: JSON 파싱 실패: 짝이 없는 서로게이트", body["mockError"])
+            self.assertEqual(headers["x-mock-file"], f"ATT-145/{name}.GET.json")
+        self.write("ATT-145/pair.GET.json", '{"_mock": {"envelope": false}, "body": "\\ud83d\\ude00"}')
+        self.assertEqual(self.call("GET", "/pair", "ATT-145")[3].decode("utf-8"), "\U0001f600")
+
+        self.write("ATT-145/echo.POST.json", {"_cases": [
+            {"when": {"body": {"kind": "a"}}, "_mock": {"envelope": False}, "body": {"x": "{{body.x}}", "all": "{{body.o}}"}}]})
+        status, _, body, _ = self.call("POST", "/echo", "ATT-145",
+                                       body='{"kind": "a", "x": "\\ud800!", "o": {"\\udfff": ["\\ud800"]}}')
+        self.assertEqual((status, body), (200, {"x": "\ufffd!", "all": {"\ufffd": ["\ufffd"]}}),
+                         "나머지 필드의 비교와 치환은 그대로 된다")
+
+    def test_너무_깊은_JSON은_응답_파일이면_오류이고_요청_본문이면_원문_문자열(self):
+        def nested(n):
+            return "[" * n + "]" * n
+        self.write("ATT-146/ok.GET.json", nested(MAX_JSON_DEPTH))
+        self.assertEqual(self.call("GET", "/ok", "ATT-146")[0], 200)
+        for name, n in (("over", MAX_JSON_DEPTH + 1), ("huge", 200000)):  # huge 는 Python 의 json 이 RecursionError 를 낸다
+            self.write(f"ATT-146/{name}.GET.json", nested(n))
+            status, headers, body, _ = self.call("GET", f"/{name}", "ATT-146")
+            self.assertEqual(status, 500, name)
+            self.assertIn(f"ATT-146/{name}.GET.json: JSON 파싱 실패: 중첩이 너무 깊음", body["mockError"])
+            self.assertEqual(headers["x-mock-file"], f"ATT-146/{name}.GET.json")
+
+        self.write("ATT-146/echo.POST.json", {"_mock": {"envelope": False}, "body": {"first": "{{body.0}}"}})
+        for n in (MAX_JSON_DEPTH + 1, 200000):
+            status, _, body, _ = self.call("POST", "/echo", "ATT-146", body=nested(n))
+            self.assertEqual((status, body), (200, {"first": "{{body.0}}"}), "JSON 으로 보지 않는다(응답 파일 탓 500 이 아니다)")
+        # 상한까지의 본문은 껍데기와 응답 정의 안에 끼워도 응답으로 쓸 수 있다
+        self.write("ATT-146/wrap.POST.json", '{"a": ' * 100 + '"{{body.0}}"' + "}" * 100)
+        self.assertEqual(self.call("POST", "/wrap", "ATT-146", body=nested(MAX_JSON_DEPTH))[0], 200)
+
     def test_범위_밖_실수_1e999는_JSON이_아님(self):
         # float 로 읽으면 inf 가 된다. 응답에 넣으면 JSON 이 아니라서 요청 때 500 이었고 --check 는 ok 였다(E19)
         for name, text in (("big", '{"a": 1e999}'), ("neg", '[-1e999]')):
@@ -979,6 +1017,17 @@ class MockServerTest(unittest.TestCase):
         self.assertEqual([r[0] for r in res], [200, 200])
         self.assertEqual(res[0][2]["data"], {"me": {"id": 1}})
         self.assertEqual(res[1][2]["data"], {"name": "common-me"})
+
+    def test_chunked_트레일러의_합이_상한을_넘으면_400을_주고_연결을_닫음(self):
+        head = b"POST /attendance/clock-out HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n"
+        line = b"a: " + b"b" * 1019 + b"\r\n"  # 1024바이트
+        ok = self.exchange(head + line * 60 + b"\r\n" + raw_request("GET", "/me", close=True))
+        self.assertEqual([r[0] for r in ok], [200, 200])
+        # 빈 줄(끝)을 보내지 않는다. 상한이 없으면 서버가 다음 줄을 끝없이 기다린다
+        out = self.exchange(head + line * 65)
+        self.assertEqual([r[0] for r in out], [400])
+        self.assertIn("트레일러", out[0][2]["mockError"])
+        self.assertEqual(out[0][1]["connection"], "close")
 
     def test_본문이_어디서_끝나는지_모르면_JSON_400을_주고_연결을_닫음(self):
         # 서버가 읽지 않은 바이트를 남긴 채 닫으면 RST 로 400 을 못 받을 수 있어서, 서버가 읽는 데까지만 보낸다.
@@ -2617,6 +2666,16 @@ class CheckCommandTest(unittest.TestCase):
                 problems = [ln for ln in out.splitlines() if ln.startswith(("오류: ", "경고: "))]
                 self.assertEqual(len(problems), 1, out)
                 self.assertRegex(out.splitlines()[-1], r"^오류 1건, 경고 0건 \(응답 파일 2개, 껍데기 0개, ")
+
+    def test_짝이_없는_서로게이트와_너무_깊은_중첩은_JSON_파싱_실패(self):
+        self.write("ATT-1/sur.GET.json", '{"a": "\\ud800"}')
+        self.write("ATT-1/deep.GET.json", "[" * 200000 + "]" * 200000)
+        self.write("ATT-1/over.GET.json", "[" * (MAX_JSON_DEPTH + 1) + "]" * (MAX_JSON_DEPTH + 1))
+        code, out, err = self.run_check(self.dir)
+        self.assertEqual(code, 1, err)
+        self.assertIn("오류: ATT-1/sur.GET.json: JSON 파싱 실패: 짝이 없는 서로게이트", out)
+        self.assertIn("오류: ATT-1/deep.GET.json: JSON 파싱 실패: 중첩이 너무 깊음", out)
+        self.assertIn("오류: ATT-1/over.GET.json: JSON 파싱 실패: 중첩이 너무 깊음", out)
 
     def test_범위_밖_실수는_JSON_파싱_실패(self):
         self.write("common/ok.GET.json", {"a": 10 ** 400})

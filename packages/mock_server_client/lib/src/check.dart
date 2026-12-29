@@ -50,6 +50,9 @@ const List<String> serverFilters = [
   'default',
 ];
 
+/// 서버 `MAX_JSON_DEPTH` 와 같다. 배열과 객체를 이보다 깊게 겹친 파일은 오류다.
+const int serverMaxJsonDepth = 200;
+
 /// 티켓 하나의 테스트 폴더 이름: att_104 → ATT-104.
 final RegExp testDirPattern = RegExp(r'^([a-z][a-z0-9]*)_([0-9]+)$');
 
@@ -79,7 +82,8 @@ E2E 테스트 폴더와 목 폴더가 서로 맞는지 기기 없이 검사한�
     (<tests> 바로 아래 파일과 support/ 처럼 티켓 꼴이 아닌 폴더는 보지 않는다)
   - 그 안의 *_test.dart 마다 줄 맨 앞에 const ticket = 'ATT-104' 가 있다
   - 테스트의 scenario: '이름' 과 .scenario('이름') 마다 <mocks>/ATT-104/_scenarios/이름/ 이 있다
-  - <mocks> 아래 모든 *.json 이 UTF-8 JSON 이다(맨 앞의 BOM 은 된다. NaN, Infinity, 1e999 처럼 double 범위 밖의 실수는 안 된다)
+  - <mocks> 아래 모든 *.json 이 UTF-8 JSON 이다(맨 앞의 BOM 은 된다. NaN, Infinity, 1e999 처럼 double 범위 밖의 실수,
+    짝이 없는 서로게이트(\\ud800), 200겹을 넘는 중첩은 안 된다)
   - 응답 파일 이름이 <endpoint>.<METHOD>.json 이다 (METHOD: GET POST PUT PATCH DELETE HEAD)
     아니면 경고만 한다(_mock.file 로 보내는 파일일 수 있다)
   - 서버가 읽지 않는 자리(_scenarios 바로 아래 파일, common/_scenarios/)의 파일은 경고
@@ -393,14 +397,10 @@ void _checkPlaceholders(
     r.errors.add('${f.path}: 읽을 수 없음 (${e.message})');
     return (false, null);
   }
-  // 맨 앞의 UTF-8 BOM 은 서버도 읽는다(read_json 의 utf-8-sig). 떼고 본다.
-  final bom = bytes.length >= 3 &&
-      bytes[0] == 0xEF &&
-      bytes[1] == 0xBB &&
-      bytes[2] == 0xBF;
+  // 맨 앞의 UTF-8 BOM 은 서버도 읽는다(read_json 의 utf-8-sig). utf8.decode 가 하나를 떼므로 따로 떼지 않는다.
   final String text;
   try {
-    text = utf8.decode(bom ? bytes.sublist(3) : bytes);
+    text = utf8.decode(bytes);
   } on FormatException {
     r.errors.add('${f.path}: UTF-8 이 아님');
     return (false, null);
@@ -413,22 +413,75 @@ void _checkPlaceholders(
         '${e.offset == null ? '' : ', 위치 ${e.offset}'})');
     return (false, null);
   }
-  // 서버(read_json 의 _finite_float)는 double 범위 밖의 실수(1e999)를 JSON 이 아니라고 본다. 소수점이나 지수가 없는
-  // 아주 큰 정수는 된다. jsonDecode 는 둘 다 Infinity 로 읽으므로 값이 아니라 글의 수 토큰으로 가른다.
-  for (final m in _jsonToken.allMatches(text)) {
-    final t = m[0]!;
-    if (t.startsWith('"') || !t.contains(_fraction)) continue;
-    if (!double.parse(t).isFinite) {
-      final shown = t.length > 40 ? t.substring(0, 40) : t;
-      r.errors.add('${f.path}: JSON 이 아님 (범위 밖의 수 $shown. '
-          'double 로 나타낼 수 없다. 문자열로 쓴다)');
-      return (false, null);
-    }
+  final problem = _outOfRange(text) ?? _valueProblem(value);
+  if (problem != null) {
+    r.errors.add('${f.path}: JSON 이 아님 ($problem)');
+    return (false, null);
   }
   return (true, value);
 }
 
-/// JSON 글의 문자열과 수 토큰. 이미 jsonDecode 가 받은 글에만 쓴다.
-final RegExp _jsonToken =
-    RegExp(r'"(?:[^"\\]|\\.)*"|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?');
+/// 서버(read_json 의 _finite_float)는 double 범위 밖의 실수(1e999)를 JSON 이 아니라고 본다. 소수점이나 지수가 없는
+/// 아주 큰 정수는 된다. jsonDecode 는 둘 다 Infinity 로 읽으므로 값이 아니라 글의 수 토큰으로 가른다.
+/// 문자열은 손으로 건너뛴다. 정규식으로 읽으면 수백만 자인 문자열에서 Stack Overflow 가 난다.
+/// [text] 는 이미 jsonDecode 가 받은 글이어야 한다.
+String? _outOfRange(String text) {
+  const quote = 0x22, backslash = 0x5C, minus = 0x2D, zero = 0x30, nine = 0x39;
+  var i = 0;
+  while (i < text.length) {
+    final c = text.codeUnitAt(i);
+    if (c == quote) {
+      i++;
+      while (text.codeUnitAt(i) != quote) {
+        i += text.codeUnitAt(i) == backslash ? 2 : 1;
+      }
+      i++;
+    } else if (c == minus || (c >= zero && c <= nine)) {
+      final t = _jsonNumber.matchAsPrefix(text, i)![0]!;
+      i += t.length;
+      if (t.contains(_fraction) && !double.parse(t).isFinite) {
+        final shown = t.length > 40 ? t.substring(0, 40) : t;
+        return '범위 밖의 수 $shown. double 로 나타낼 수 없다. 문자열로 쓴다';
+      }
+    } else {
+      i++;
+    }
+  }
+  return null;
+}
+
+/// 중첩의 깊이(서버 _parse_json)와 짝 없는 서로게이트(서버 read_json). 서버처럼 읽은 값을 본다.
+/// 글을 보면 같은 키가 두 번일 때 버려지는 앞의 값까지 보게 된다.
+String? _valueProblem(Object? value) {
+  var lone = false;
+  var depth = 0;
+  var level = [value];
+  while (level.isNotEmpty) {
+    final next = <Object?>[];
+    var nested = false;
+    for (final v in level) {
+      if (v is String) {
+        lone = lone || _loneSurrogate.hasMatch(v);
+      } else if (v is List) {
+        nested = true;
+        next.addAll(v);
+      } else if (v is Map) {
+        nested = true;
+        next
+          ..addAll(v.keys)
+          ..addAll(v.values);
+      }
+    }
+    if (nested && ++depth > serverMaxJsonDepth) {
+      return '중첩이 너무 깊음. 배열과 객체를 $serverMaxJsonDepth겹까지 쓸 수 있다';
+    }
+    level = next;
+  }
+  return lone ? '짝이 없는 서로게이트가 있음. UTF-8 로 쓸 수 없다. 이모지는 글자 그대로 쓴다' : null;
+}
+
+/// 짝이 없는 서로게이트. unicode 정규식은 짝이 맞는 것을 한 글자로 보므로 걸리지 않는다.
+final RegExp _loneSurrogate = RegExp(r'[\uD800-\uDFFF]', unicode: true);
+
+final RegExp _jsonNumber = RegExp(r'-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?');
 final RegExp _fraction = RegExp('[.eE]');

@@ -47,7 +47,7 @@ server.py: PORT=54883: 다른 프로세스가 127.0.0.1:54883 에서 이미 연�
 - **Flutter 앱의 E2E**: [docs/flutter/README.md](docs/flutter/README.md)에서 시작합니다. 이 저장소를 서브모듈로 넣고, 이 저장소의 파일은 하나도 복사하거나 고치지 않습니다. 공통 단계를 한 번 하고 OS 문서 하나(Android, iOS 시뮬레이터, macOS, 웹)를 끝까지 따라 합니다.
 - **네이티브 Android·iOS 앱, Flutter가 아닌 웹 앱**: [앱에서 직접 붙이기](#앱에서-직접-붙이기-손으로-실행할-때)를 봅니다. 전용 문서와 헬퍼는 아직 없습니다.
 
-동작 원리와 설계 결정은 [docs/DESIGN.md](docs/DESIGN.md)에, 알려진 결함과 고칠 순서는 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)에 정리되어 있습니다.
+동작 원리와 설계 결정은 [docs/DESIGN.md](docs/DESIGN.md)에, 남은 결함은 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md)에, 고친 결함의 기록은 [docs/CHANGELOG.md](docs/CHANGELOG.md)에 있습니다.
 
 ## 폴더 = 티켓, 파일 = endpoint
 
@@ -267,11 +267,11 @@ curl -X DELETE -H 'X-Jira-Ticket: ATT-104' localhost:3000/_mock/scenario        
 요청 본문:
 
 - `Content-Length` 본문과 chunked 본문(chunk 확장, trailer 포함)을 모두 받습니다.
-- 본문 길이를 알 수 없는 요청은 400 `{"mockError": "<이유>"}`와 `connection: close`로 답하고 연결을 닫습니다. 숫자가 아니거나 음수인 `Content-Length`, 서로 다른 `Content-Length` 두 개, 마지막이 chunked가 아닌 `Transfer-Encoding`, 16진수가 아닌 chunk 크기, 선언보다 긴 chunk, 본문 도중에 끊긴 연결, `SOCKET_TIMEOUT` 동안 본문이 더 오지 않는 연결이 그렇습니다.
+- 본문 길이를 알 수 없는 요청은 400 `{"mockError": "<이유>"}`와 `connection: close`로 답하고 연결을 닫습니다. 숫자가 아니거나 음수인 `Content-Length`, 서로 다른 `Content-Length` 두 개, 마지막이 chunked가 아닌 `Transfer-Encoding`, 16진수가 아닌 chunk 크기, 선언보다 긴 chunk, 합이 64KiB를 넘는 trailer, 본문 도중에 끊긴 연결, `SOCKET_TIMEOUT` 동안 본문이 더 오지 않는 연결이 그렇습니다.
 - 본문이 `MAX_BODY_BYTES`(기본 32MiB)보다 크면 본문을 읽지 않고 413 `{"mockError": "본문이 너무 큼: …"}`과 `connection: close`로 답합니다. `Expect: 100-continue`로 묻는 클라이언트(curl 등)에는 `100 Continue` 대신 413을 바로 줍니다.
 - 깨진 요청 줄, 지원하지 않는 메서드, 해석할 수 없는 요청 대상(`GET http://[ HTTP/1.1`)처럼 서버가 요청을 해석하지 못한 경우도 JSON 오류(`{"mockError": "Bad request syntax ('GARBAGE')"}` 등, `http.server`의 문구는 Python 버전마다 다름)와 CORS 헤더로 답하고 연결을 닫습니다.
 - `Content-Length`와 `Transfer-Encoding`이 함께 온 요청은 chunked로 읽고, 응답에 `connection: close`를 달아 보낸 뒤 연결을 닫습니다.
-- `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수가 든 JSON 본문은 JSON으로 보지 않고 원문 문자열로 둡니다(응답이 JSON이 아니게 되지 않도록).
+- `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수가 든 JSON 본문은 JSON으로 보지 않고 원문 문자열로 둡니다(응답이 JSON이 아니게 되지 않도록). 배열과 객체가 200겹을 넘게 중첩된 본문도 그렇습니다. 짝이 없는 서로게이트(`"\ud800"`)는 대체 문자(U+FFFD)로 바꾸고 나머지는 JSON으로 읽습니다.
 
 서버를 띄우는 스크립트를 직접 짤 때:
 
@@ -317,7 +317,7 @@ ok: 응답 파일 12개, 껍데기 2개 (…/jira-mock-server/mocks)
 
 - 줄은 `오류: <경로>: <문제>`나 `경고: <경로>: <문제>`이고 경로 순서로 나옵니다. 경로는 mocks 기준입니다.
 - 경고(응답 파일 이름이 아닌 `.json`, 서버가 읽지 않는 자리의 파일)만 있으면 종료 코드 0입니다. 인자가 틀리면 2입니다.
-- `JSON 파싱 실패:` 뒤의 문구는 Python 버전마다 다릅니다(위는 3.15). `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수도 JSON으로 주고받을 수 없어서 오류입니다(`JSON 파싱 실패: 범위 밖의 수 1e999 (double 로 나타낼 수 없다. 문자열로 쓴다)`). 소수점과 지수가 없는 아주 큰 정수는 됩니다.
+- `JSON 파싱 실패:` 뒤의 문구는 Python 버전마다 다릅니다(위는 3.15). `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수도 JSON으로 주고받을 수 없어서 오류입니다(`JSON 파싱 실패: 범위 밖의 수 1e999 (double 로 나타낼 수 없다. 문자열로 쓴다)`). 소수점과 지수가 없는 아주 큰 정수는 됩니다(4300자리까지. 더 길면 새 Python은 오류로 봅니다). 짝이 없는 서로게이트(`"\ud800"`)와 200겹을 넘는 중첩도 `JSON 파싱 실패:`입니다.
 - 이름은 대소문자까지 봅니다. `_Envelope.json`(껍데기가 아님)과, 실제 파일과 대소문자만 다른 `_mock.file`(`files/Doc.PDF`와 `doc.pdf`)은 오류입니다. macOS에서는 맞던 이름이 Linux CI에서 틀리지 않게 하려는 것입니다.
 - 심볼릭 링크는 따라갑니다. 실제 폴더를 먼저 보고, 링크는 아직 보지 않은 폴더를 가리킬 때만 링크의 경로로 봅니다. 링크끼리 대상이 겹쳐도(한 링크가 다른 링크의 대상을 품음) 파일마다 한 번만 봅니다.
 - 검사하는 규칙 전체는 [DESIGN §5.6](docs/DESIGN.md#56-형식-검사-validate_spec---check)에 있습니다.

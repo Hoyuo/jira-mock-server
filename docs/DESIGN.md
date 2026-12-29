@@ -1,6 +1,6 @@
 # jira-mock-server 설계
 
-이 문서는 `server.py`가 무엇을 하고, 어떻게 동작하며, 왜 그렇게 만들었는지 적는다. 응답 파일을 쓰는 법과 앱 연결, Bruno 사용법은 [README](../README.md)에, Flutter 앱 E2E는 [docs/flutter/README.md](flutter/README.md)에 있고, 지금 구현이 이 설계와 어긋나는 곳(결함)과 고칠 순서는 [KNOWN-ISSUES](KNOWN-ISSUES.md)에 있다. 이 문서에서 A·B·C로 시작하는 ID는 KNOWN-ISSUES의 결함이고, L은 §1.3의 한계, D는 §10의 설계 결정이다.
+이 문서는 `server.py`가 무엇을 하고, 어떻게 동작하며, 왜 그렇게 만들었는지 적는다. 응답 파일을 쓰는 법과 앱 연결, Bruno 사용법은 [README](../README.md)에, Flutter 앱 E2E는 [docs/flutter/README.md](flutter/README.md)에 있고, 지금 구현이 이 설계와 어긋나는 곳(결함)은 [KNOWN-ISSUES](KNOWN-ISSUES.md)에, 고친 결함의 기록은 [CHANGELOG](CHANGELOG.md)에 있다. 이 문서에서 A·B·C·E로 시작하는 ID는 그 두 문서의 결함이고, L은 §1.3의 한계, D는 §10의 설계 결정이다.
 
 ## 1. 목적과 범위
 
@@ -58,7 +58,7 @@ L1~L4는 한계였다가 4단계에서 기능이 되었다. ID는 다시 쓰지 
 
 ## 2. 용어
 
-이 표가 두 문서(DESIGN, KNOWN-ISSUES)의 용어 기준이다.
+이 표가 세 문서(DESIGN, KNOWN-ISSUES, CHANGELOG)의 용어 기준이다.
 
 | 용어 | 뜻 |
 |---|---|
@@ -92,8 +92,8 @@ L1~L4는 한계였다가 4단계에서 기능이 되었다. ID는 다시 쓰지 
 | `test_server.py` | 실제 소켓으로 요청을 보내는 통합 테스트와 실행 스크립트 테스트 (§11) |
 | `mocks/` | 응답 파일. 저장소에 든 것은 샘플이다 |
 | `bruno/` | 샘플 `mocks/`에 요청을 보내 보는 Bruno 컬렉션. 쓰는 법은 [README의 Bruno 절](../README.md#bruno로-보내-보기) |
-| `docs/` | 이 문서와 KNOWN-ISSUES. `docs/flutter/`는 Flutter 앱 E2E 안내: [공통 단계](flutter/README.md)와 OS별 문서([Android](flutter/android.md), [iOS](flutter/ios.md), [macOS](flutter/macos.md), [웹](flutter/web.md)) |
-| `packages/mock_server_client/` | 순수 Dart 관리 API 클라이언트(`MockServer`)와 목 폴더 검사기(`check_e2e_mocks`). 검사기는 서버 규칙(`METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`, `PH_ANY`, `PH_ROOTS`, `FILTERS`)을 복사해 쓴다. 응답 파일 내용은 플레이스홀더의 필터만 본다(§5.6) |
+| `docs/` | 이 문서와 KNOWN-ISSUES(남은 결함), CHANGELOG(고친 결함). `docs/flutter/`는 Flutter 앱 E2E 안내: [공통 단계](flutter/README.md)와 OS별 문서([Android](flutter/android.md), [iOS](flutter/ios.md), [macOS](flutter/macos.md), [웹](flutter/web.md)) |
+| `packages/mock_server_client/` | 순수 Dart 관리 API 클라이언트(`MockServer`)와 목 폴더 검사기(`check_e2e_mocks`). 검사기는 서버 규칙(`METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`, `PH_ANY`, `PH_ROOTS`, `FILTERS`, `MAX_JSON_DEPTH`)을 복사해 쓴다. 응답 파일 내용은 플레이스홀더의 필터만 본다(§5.6) |
 | `packages/mock_server_flutter/` | Flutter integration_test 접착 코드(`mockInterceptor`, `e2eTest`, `waitFor`). 쓰는 법은 [Flutter 공통 문서](flutter/README.md) |
 | `scripts/flutter-e2e.sh` | 앱 루트에서 그대로 부르는 실행 스크립트. 빌드 전에 기기를 확인하고, 빈 포트로 서버를 띄우고 `flutter test`를 돌린다. 웹은 chromedriver를 띄우고 `flutter drive`를 돌린다. macOS에서 테스트 파일이 둘 이상인 폴더와 모든 웹 실행은 테스트 파일을 묶는 진입 파일(웹은 드라이버 파일도)을 만들어 돌리고 끝나면 지운다. 진입 파일은 `main()` 첫 줄(`group` 밖)에서 `IntegrationTestWidgetsFlutterBinding`을 만든다(E17). 쓰는 법은 [Flutter 공통 문서의 실행](flutter/README.md#실행) |
 | `scripts/check.sh` | 태그를 달기 전에 손으로 돌리는 검사 모음(CI 대신). 서버 테스트, 샘플 목 검사(`server.py --check mocks`), 두 패키지의 analyze·format·test, Bruno 계약, 문서 링크, 셸 검사를 돌리고 표로 모은다(§11) |
@@ -435,7 +435,9 @@ README에 없고 평소에는 만나지 않는 동작이다.
 - 이번 요청에 쓰지 않을 항목의 문제도 오류다. 그 파일을 쓰는 요청이 모두 같은 오류를 받으므로, 어떤 요청이 먼저 오느냐에 따라 드러나거나 숨지 않는다.
 - 껍데기는 씌울 때 `validate_envelope`로 본다(§6.2). 메시지는 껍데기의 상대 경로로 시작한다.
 - JSON 파싱 오류와 UTF-8이 아닌 파일도 같은 꼴(`<상대 경로>: JSON 파싱 실패: …`)이다. `NaN`, `Infinity`, `-Infinity`는 Python의 `json`이 읽어 주지만 JSON이 아니므로 오류다(`read_json`의 `parse_constant`, `JSON 파싱 실패: NaN 는 JSON 이 아님 …`). 고치기 전에는 읽어서 JSON이 아닌 본문(`"a": NaN`)을 보냈다. 검사기(`check_e2e_mocks`, Dart의 `jsonDecode`)도 이것을 JSON 오류로 본다.
-- `1e999`처럼 double 범위 밖의 실수도 오류다(`read_json`의 `parse_float`인 `_finite_float`, `JSON 파싱 실패: 범위 밖의 수 1e999 (double 로 나타낼 수 없다. 문자열로 쓴다)`). 고치기 전에는 `inf`로 읽어서 `--check`는 `ok`였고, 요청 때는 응답을 만들다가 `Out of range float values are not JSON compliant: inf` 500이었다. 소수점과 지수가 없는 정수는 여기를 지나지 않으므로 아주 큰 정수(`10**400`)는 그대로 된다(B14). 검사기는 `jsonDecode`가 둘 다 `Infinity`로 읽으므로 값이 아니라 글의 수 토큰을 보고, 소수점이나 지수가 있는 토큰만 범위를 본다(같은 판정).
+- `1e999`처럼 double 범위 밖의 실수도 오류다(`read_json`의 `parse_float`인 `_finite_float`, `JSON 파싱 실패: 범위 밖의 수 1e999 (double 로 나타낼 수 없다. 문자열로 쓴다)`). 고치기 전에는 `inf`로 읽어서 `--check`는 `ok`였고, 요청 때는 응답을 만들다가 `Out of range float values are not JSON compliant: inf` 500이었다. 소수점과 지수가 없는 정수는 여기를 지나지 않으므로 아주 큰 정수(`10**400`)는 그대로 된다(B14). 다만 4300자리를 넘는 정수는 Python의 변환 상한(`sys.set_int_max_str_digits`)이 있는 버전에서만 오류다. 3.15에서는 오류이고 3.9.6에서는 읽는다. 검사기는 늘 받는다. 검사기는 `jsonDecode`가 둘 다 `Infinity`로 읽으므로 값이 아니라 글의 수 토큰을 보고, 소수점이나 지수가 있는 토큰만 범위를 본다(같은 판정).
+- 짝이 없는 서로게이트(`"\ud800"`)가 값이나 키에 있어도 오류다(`JSON 파싱 실패: 짝이 없는 서로게이트(\ud800~\udfff)가 있음 …`). Python의 `json`은 읽어 주지만 UTF-8로 쓸 수 없어서 응답을 만들 수 없다. 짝이 맞는 것(`"\ud83d\ude00"`)은 한 글자로 읽으므로 된다(E24).
+- 배열과 객체의 중첩은 `MAX_JSON_DEPTH`(200겹)까지다(`_parse_json`, `JSON 파싱 실패: 중첩이 너무 깊음 …`). `json`, `render`, `validate_placeholders`, 응답의 `json.dumps`는 재귀라서 너무 깊으면 `RecursionError`가 나고, 나는 깊이도 Python 버전마다 다르다. 응답 파일 안에 요청 값을 끼우고 껍데기를 씌우면 깊이가 더해지므로, 셋을 더해도 Python 3.8의 재귀 한계(1000) 안에 들도록 정했다(E25).
 - 이 500에는 진단 헤더 `x-mock-file`, `x-mock-scope`가 붙는다(§8.2). 껍데기 오류여도 `x-mock-file`은 고른 응답 파일이다.
 
 **`python3 server.py --check [MOCKS_DIR]`.** 서버를 띄우지 않고(포트를 열지 않고 기동 출력도 없다) mocks 폴더 전체를 검사한다(`run_check`, `check_mocks`). `MOCKS_DIR`을 빼면 환경 변수 `MOCKS_DIR`, 그것도 없으면 `server.py` 옆의 `mocks/`다.
@@ -554,7 +556,7 @@ README에 없고 평소에는 만나지 않는 동작이다.
 
 `_handle`이 맨 처음에 한 번 부른다(§4). 본문을 끝까지 읽어서 같은 연결의 다음 요청과 섞이지 않게 하는 것이 목적이다.
 
-- `Transfer-Encoding`이 있으면 마지막 코딩이 `chunked`여야 한다. chunk를 이어 붙이고, chunk 확장(`;` 뒤)은 버리고, 크기 0인 chunk 뒤의 트레일러는 빈 줄까지 읽고 버린다.
+- `Transfer-Encoding`이 있으면 마지막 코딩이 `chunked`여야 한다. chunk를 이어 붙이고, chunk 확장(`;` 뒤)은 버리고, 크기 0인 chunk 뒤의 트레일러는 빈 줄까지 읽고 버린다. 트레일러의 합은 `MAX_TRAILERS`(64KiB)까지다(E26).
 - `Transfer-Encoding`이 없으면 `Content-Length`만큼 읽는다. 없으면 본문 없음이다.
 - UTF-8로 풀고 깨진 바이트는 대체 문자로 바꾼다.
 
@@ -568,6 +570,7 @@ README에 없고 평소에는 만나지 않는 동작이다.
 | `Transfer-Encoding`의 마지막 코딩이 `chunked`가 아님 | `gzip`, `chunked, gzip` |
 | chunk 크기가 16진수가 아님 | `zz`, `-1`, `0x10` |
 | chunk 데이터 뒤가 줄바꿈이 아님 | 선언한 크기보다 데이터가 김 |
+| 트레일러의 합이 `MAX_TRAILERS`(64KiB)를 넘음 | |
 | 본문이나 줄이 끝나기 전에 연결이 닫힘 | |
 | 본문이나 chunk 줄이 소켓 타임아웃(§3.3) 안에 오지 않음 | `Content-Length: 10`에 3바이트만 보내고 멈춤 |
 
@@ -583,7 +586,7 @@ README에 없고 평소에는 만나지 않는 동작이다.
 ### 7.2 본문 해석 (`parse_body`)
 
 1. 비어 있으면 "본문 없음"이다.
-2. 앞의 공백을 빼고 `{`나 `[`로 시작하면 Content-Type과 상관없이 JSON으로 먼저 읽어 본다(D8). `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수가 든 본문은 JSON으로 보지 않는다(응답 파일과 같다, §5.6. 고치기 전에는 `1e999`를 `inf`로 읽어 `{{body.x}}`를 넣은 응답이 응답 파일 탓의 500이 되었다). 그 값이 `{{body.x}}`로 응답에 들어가면 응답이 JSON이 아니게 되기 때문이다.
+2. 앞의 공백을 빼고 `{`나 `[`로 시작하면 Content-Type과 상관없이 JSON으로 먼저 읽어 본다(D8). `NaN`, `Infinity`, `1e999`처럼 double 범위 밖의 실수가 든 본문은 JSON으로 보지 않는다(응답 파일과 같다, §5.6. 고치기 전에는 `1e999`를 `inf`로 읽어 `{{body.x}}`를 넣은 응답이 응답 파일 탓의 500이 되었다). 그 값이 `{{body.x}}`로 응답에 들어가면 응답이 JSON이 아니게 되기 때문이다. `MAX_JSON_DEPTH`(§5.6)를 넘게 중첩된 본문도 JSON으로 보지 않는다. 짝이 없는 서로게이트는 본문의 깨진 UTF-8 바이트처럼(§7.1) U+FFFD로 바꾸고 나머지는 JSON으로 쓴다. 앱이 이모지를 잘라 보낸 필드 하나 때문에 다른 필드의 조건 비교까지 어긋나지 않게 하려는 것이다. 4의 JSON도 같다.
 3. Content-Type이 `application/x-www-form-urlencoded`면 키와 값의 dict(`MultiDict`)로 만든다. 같은 키가 두 번 이상 오면 값들을 모두 둔다(§5.5).
 4. 그 밖에는 JSON으로 읽어 보고, 안 되면 원문 문자열로 둔다.
 
@@ -758,7 +761,7 @@ CORS:
 | `/_mock/scenario`의 메서드와 경로 조합이 틀림 | 405. `allow: GET, DELETE` 또는 `allow: POST`(§8.1) | 한 줄 |
 | 어느 스코프에도 없거나 조건이 맞지 않음 | 200 `{}`, `x-mock-file: none` | 한 줄 (`-> (없음, {})`) |
 | 위와 같은데 서버가 `STRICT=1`(D22) | 404. `x-mock-file: none`이라 `mockInterceptor`는 오류 응답(`onError`)에서도 빠진 목으로 기록한다(`mock_server_flutter` 테스트 `x-mock-file: none 인 오류 응답도 기록한다`). 그때 `e2eTest`의 실패 메시지는 `목 파일이 없어 404 오류를 받은 요청 N건 (서버가 STRICT=1):`이다(200 `{}`만 받았으면 `목 파일 없이 200 {} 를 받은 요청 N건:`, 둘이 섞이면 `목 파일이 없는 요청 N건 (200 {} 또는 STRICT=1 의 404 오류):`). `mockInterceptor`가 상태 코드를 `recordResponse(status:)`로 넘긴다. `응답 파일이 없음: <METHOD> <경로> (찾아본 곳: <스코프> → …. 파일이 없거나 _cases 의 조건이 맞지 않음. 서버가 STRICT=1 이라 200 {} 대신 오류)`. 헤더는 200 `{}`와 같다(`x-mock-file: none`, `x-mock-scope: none`, 있으면 `x-mock-scenario`, `x-mock-warning`) | 한 줄 (`-> (없음, 404 STRICT)`) |
-| 응답 파일의 JSON이 깨졌거나(`NaN`, `Infinity`, `1e999` 포함) UTF-8이 아님 | 500. `<상대 경로>: JSON 파싱 실패: …` | 한 줄 |
+| 응답 파일의 JSON이 깨졌거나(`NaN`, `Infinity`, `1e999`, 짝 없는 서로게이트, 너무 깊은 중첩 포함) UTF-8이 아님 | 500. `<상대 경로>: JSON 파싱 실패: …` | 한 줄 |
 | 응답 정의의 형식 오류(§5.6: `when`·`_mock`의 모르는 키, 섞인 키, 예약 키 형식, `_mock` 값의 타입과 범위, `_mock.scenario` 이름, 플레이스홀더의 필터) | 500. `<상대 경로>: <자리>: <문제>` | 한 줄 |
 | 플레이스홀더의 형 변환 실패(§6.1) | 500. `<상대 경로>: 플레이스홀더 "{{params.id\|int}}": 값 "abc" 를 int 로 바꿀 수 없음` | 한 줄 |
 | `_mock.file`에 끼워 넣을 요청 값이 파일 이름 한 조각이 아님(§6.3) | 500. `<상대 경로>: _mock.file 의 "{{query.f}}" 에 넣을 값 … 는 파일 이름 한 조각이 아님 …` | 한 줄 |
@@ -921,7 +924,7 @@ CI는 두지 않는다. 서버나 `packages/`, `scripts/`, 문서를 고쳤으�
 - 띄운 서버와 임시 폴더(`$TMPDIR/jira-mock-check.*`)는 끝날 때와 `INT`·`TERM`을 받았을 때 지운다.
 - `FlutterE2EScriptTest`는 `PLATFORM=macos`로 스크립트를 부른다. 스크립트는 `uname -s`가 `Darwin`이 아니면 멈추므로, 테스트가 `Darwin`을 찍는 가짜 `uname`을 `PATH` 앞에 둔다. `Linux`를 찍는 가짜 `uname`을 `PATH` 앞에 두고 `python3 -m unittest`를 돌려 통과하는 것을 확인했다. 실제 Linux와 Windows(WSL)에서는 돌려 보지 않았다.
 
-- `mock_server_client`의 테스트는 `../../server.py`를 `PORT=0`과 임시 `MOCKS_DIR`로 띄운다(`python3`, 바꾸려면 `PYTHON`). `test/server_sync_test.dart`는 `server.py`의 `METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`가 검사기의 복사본과 같은지 본다. `PH_ANY`, `PH_ROOTS`, `FILTERS`도 같은지 본다. 폴더 자리 규칙과 JSON 검사(`NaN`·`Infinity`·`1e999` 포함, 아주 큰 정수는 됨), 플레이스홀더 필터, 대소문자만 다른 껍데기 이름(21가지 경우)이 `python3 server.py --check`와 같은 오류·경고를 내는지도 본다.
+- `mock_server_client`의 테스트는 `../../server.py`를 `PORT=0`과 임시 `MOCKS_DIR`로 띄운다(`python3`, 바꾸려면 `PYTHON`). `test/server_sync_test.dart`는 `server.py`의 `METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`가 검사기의 복사본과 같은지 본다. `PH_ANY`, `PH_ROOTS`, `FILTERS`, `MAX_JSON_DEPTH`도 같은지 본다. 폴더 자리 규칙과 JSON 검사(`NaN`·`Infinity`·`1e999`·짝 없는 서로게이트·너무 깊은 중첩 포함, 아주 큰 정수는 됨), 플레이스홀더 필터, 대소문자만 다른 껍데기 이름(27가지 경우)이 `python3 server.py --check`와 같은 오류·경고를 내는지도 본다.
 - `FlutterE2EScriptTest`(`test_server.py`)는 임시 폴더에 앱 모양(`pubspec.yaml`, `e2e/mocks/`, 저장소를 가리키는 심볼릭 링크 `tool/mock-server`)을 만들고, 받은 인자를 파일에 남기는 가짜 flutter(`FAKE_FLUTTER`)로 스크립트를 상대 경로로 부른다. `bash`와 `curl`이 필요하다.
   - `http_proxy`·`ALL_PROXY`, `~/.curlrc`(`CURL_HOME`)의 프록시와 `connect-to`, `CDPATH`가 있어도 종료 코드 0이고, `flutter test`에 넘긴 인자 순서와 끝난 뒤 서버가 내려갔는지 본다.
   - 가짜 flutter가 목 없는 경로를 요청하면 경고만 하고, `E2E_STRICT_LOG=1`이면 종료 코드 3인지 본다.
@@ -948,7 +951,7 @@ CI는 두지 않는다. 서버나 `packages/`, `scripts/`, 문서를 고쳤으�
 | 설정 추가 | `load_config`(인자 → 환경 변수 → 기본값, 빈 값은 기본값, 틀리면 `ConfigError("<환경 변수>=<값>: <문제>")`), `create_server`(인자), `main`(기동 출력), README의 환경 변수 표, §3.3 표, `test_server.py`의 `CLEAN_SETTINGS`(빠지면 테스트가 실패한다), `scripts/check.sh` 맨 위의 `unset`, `mock_server_client` 테스트의 서버 환경 변수, `FlutterE2EScriptTest.run_script`. 셸이 흔히 쓰는 이름(`HOST`, `PATH` 등)은 피한다(D28) |
 | 로그 바꾸기 | `make_handler` 안의 `log()`(제어 문자 이스케이프), 로그 줄을 만드는 `route`·`scenario_admin`·`_resolve`(`Reply.log`, `switch_log`)와 `_deliver`·`send_error`·`log_error`·`handle_one_request`, `MockHTTPServer.handle_error`, `quiet` 설정, §8.2. 표준 출력에는 `print` 대신 `say`로 쓴다(줄을 한 번에 쓰고 잠금 안에서 flush한다). 줄 모양을 바꾸면 `scripts/flutter-e2e.sh`의 빠진 목 검사(`-> (없음, `)와 실패 요약(`^[45][0-9][0-9] `에서 `-> <파일>`인 4xx를 뺀 줄)도 본다 |
 | 테스트 추가 | 요청으로 볼 것은 `test_server.py`의 `MockServerTest`. 새 티켓 번호를 쓰고 `write`, `call`로 만든다. 함수 하나의 경계값은 `PureFunctionTest`(소켓 없이). 같은 연결의 요청은 `exchange`(§11) |
-| 동작 변경 전반 | 이 문서의 해당 절과 README. 결함을 고치면 KNOWN-ISSUES에서 그 항목을 지운다 |
+| 동작 변경 전반 | 이 문서의 해당 절과 README. 결함을 고치면 KNOWN-ISSUES에서 그 항목을 지우고 CHANGELOG에 적는다 |
 | Dart 클라이언트, 검사기, Flutter 접착 코드 | `packages/` 아래 각 패키지와 그 테스트, Flutter 공통 문서(`docs/flutter/README.md`) |
 | 실행 스크립트 | `scripts/flutter-e2e.sh`, `test_server.py`의 `FlutterE2EScriptTest`, Flutter 공통 문서(`docs/flutter/README.md`)의 실행 절(환경 변수, 종료 코드 표) |
 | 태그 전 검사에 단계 추가 | `scripts/check.sh`의 `step_` 함수와 `STEP_FUNCS`·`STEP_NAMES` 목록, README의 "이 저장소를 고칠 때" 표, §11의 단계 표 |
@@ -982,7 +985,7 @@ CI는 두지 않는다. 서버나 `packages/`, `scripts/`, 문서를 고쳤으�
 | 관리 endpoint의 경로, 메서드(`reset`은 POST), 응답 JSON, 루프백 `Origin` 허용, IP·`localhost` `Host` 허용 | `MockServer`의 `reset`, `scenario`, `currentScenario`, `routes`. 웹에서는 루프백 페이지가 부른다(§9). 앱의 `MOCK_BASE_URL`은 IP 주소여야 한다(`flutter-e2e.sh`는 `127.0.0.1`) |
 | `MockServer` 연결 실패 메시지의 첫 줄 `목 서버에 닿지 않음: <baseUrl> (<오류>)` (`MockServer._send`) | `docs/flutter/`의 OS별 문서의 문제 해결 표가 그대로 인용한다. 원인 짐작은 둘째 줄 `힌트: …`에 붙인다(`MockServer._connectionHint`: errno 1이면 macOS entitlements, 호스트가 `10.0.2.2`면 에뮬레이터 전용 주소, 루프백에서 refused·헤더 전 닫힘·reset이면 서버 없음 또는 `adb reverse` 없음). 웹에서도 돌아야 해서 예외 타입이 아니라 오류 문자열로 고른다 |
 | CORS의 `Origin` 되돌려 주기와 `allow-credentials` (`cors_headers`) | 쿠키나 `withCredentials`로 부르는 웹 앱 |
-| `METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`, `PH_ANY`, `PH_ROOTS`, `FILTERS` | 검사기의 복사본(`lib/src/check.dart`)과 `ticketPattern`. `server_sync_test`가 어긋남을 잡는다. `PH_ANY`처럼 정규식은 한 줄 `NAME = re.compile(r"…")` 꼴로 둔다(테스트가 그 꼴만 읽는다) |
+| `METHODS`, `TICKET_RE`, `SCENARIO_RE`, `ROUTE_FILE_RE`, `PH_ANY`, `PH_ROOTS`, `FILTERS`, `MAX_JSON_DEPTH` | 검사기의 복사본(`lib/src/check.dart`)과 `ticketPattern`. `server_sync_test`가 어긋남을 잡는다. `PH_ANY`처럼 정규식은 한 줄 `NAME = re.compile(r"…")` 꼴로 둔다(테스트가 그 꼴만 읽는다) |
 | 응답 파일 오류의 메시지 꼴 `<상대 경로>: <자리>: <문제>`와 `server.py --check`의 출력 줄 (`validate_spec`, `run_check`) | `docs/flutter/README.md`의 목 파일 오류 표가 그대로 인용한다. 폴더 자리 규칙을 바꾸면 검사기(`_checkMocks`)도 같이 바꾼다(§5.6) |
 | 환경 변수 `PORT`, `MOCK_HOST`, `MOCKS_DIR`, `TICKET_HEADER`, `SOCKET_TIMEOUT`, `MAX_BODY_BYTES`, `ADMIN_ORIGINS`, `STRICT`, `DEFAULT_TICKET` | `scripts/flutter-e2e.sh`(`PORT=0`, `MOCK_HOST=0.0.0.0`을 직접 주고 `DEFAULT_TICKET`은 비우고 나머지는 그대로 넘긴다), `scripts/check.sh`, `mock_server_client` 테스트 |
 | `e2eTest`의 빠진 목 메시지 첫 줄(`목 파일 없이 200 {} 를 받은 요청 N건:`, `목 파일이 없어 404 오류를 받은 요청 N건 (서버가 STRICT=1):`)과 `flutter-e2e.sh`의 경고·실패 요약 문구 | `docs/flutter/`의 문제 해결 표가 인용한다 |

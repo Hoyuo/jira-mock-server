@@ -67,11 +67,14 @@ ORIGIN_RE = re.compile(r"^https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,
 TOKEN_RE = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")  # HTTP 헤더 이름에 쓸 수 있는 글자(RFC 9110 token)
 HEX_RE = re.compile(rb"^[0-9A-Fa-f]+$")
 DIGITS_RE = re.compile(r"^[0-9]+$")
+SURROGATE_RE = re.compile("[\ud800-\udfff]")  # 짝이 없는 서로게이트. 짝이 맞는 것은 json 이 한 글자로 합친다
 CTL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")  # 헤더 값에 쓸 수 없는 제어 문자. 탭은 된다
 SERVER_OWNED = ("content-length", "transfer-encoding")  # 본문의 길이와 끝은 서버가 정한다. _mock.headers 로 바꾸지 못한다
 LINE_MAX = 65536
+MAX_TRAILERS = 65536                 # chunked 본문 뒤 트레일러의 합(바이트) 상한. 넘으면 400(DESIGN §7.1)
 MAX_COUNTERS = 10000                 # _sequence 카운터 수의 상한. 넘으면 가장 오래 쓰지 않은 것부터 잊는다(DESIGN §3.4)
 MAX_DELAY_MS = 10 ** 10              # 이보다 긴 delayMs 는 이만큼(약 115일) 기다린다. time.sleep 이 받는 범위 안이다(DESIGN §6.5)
+MAX_JSON_DEPTH = 200                 # 응답 파일과 요청 본문 JSON 의 배열·객체 중첩 상한. 근거는 DESIGN §5.6
 DEFAULT_PORT = 3000
 DEFAULT_TIMEOUT = 60.0               # SOCKET_TIMEOUT 기본값(초). 근거는 DESIGN §3.3
 DEFAULT_MAX_BODY = 32 * 1024 * 1024  # MAX_BODY_BYTES 기본값. 근거는 DESIGN §3.3
@@ -493,17 +496,52 @@ def _finite_float(text):
     return v
 
 
+def _parse_json(text):
+    """JSON 글을 값으로. JSON 이 아니면(NaN, 범위 밖의 실수, MAX_JSON_DEPTH 를 넘는 중첩 포함) ValueError.
+    중첩을 막는 것은 json 과 render 같은 재귀 함수가 RecursionError 를 내지 않게, 그리고 그 한계가 Python 버전마다
+    다르지 않게 하려는 것이다. 깊이는 재귀 없이 한 겹씩 벗기며 센다."""
+    too_deep = f"중첩이 너무 깊음 (배열과 객체를 {MAX_JSON_DEPTH}겹까지 쓸 수 있다)"
+    try:
+        value = json.loads(text, parse_constant=_no_constant, parse_float=_finite_float)
+    except RecursionError:
+        raise ValueError(too_deep)
+    level, depth = [value], 0
+    while True:
+        level = [v for v in level if isinstance(v, (dict, list))]
+        if not level:
+            return value
+        depth += 1
+        if depth > MAX_JSON_DEPTH:
+            raise ValueError(too_deep)
+        level = [x for v in level for x in (v.values() if isinstance(v, dict) else v)]
+
+
+def _replace_surrogates(value):
+    """문자열과 객체의 키에 든 짝 없는 서로게이트를 U+FFFD 로. UTF-8 로 쓸 수 없어서 응답에 끼면 500 이 된다."""
+    if isinstance(value, str):
+        return SURROGATE_RE.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [_replace_surrogates(v) for v in value]
+    if isinstance(value, dict):
+        return {_replace_surrogates(k): _replace_surrogates(v) for k, v in value.items()}
+    return value
+
+
 def read_json(path, mocks_dir):
     """응답 파일이나 껍데기를 읽는다. 앞에 BOM 이 붙은 UTF-8 도 읽는다(utf-8-sig).
-    JSON 이 아니거나(NaN, Infinity, 범위 밖의 실수 포함) UTF-8 이 아니면 FileError(mocks 기준 상대 경로)."""
+    JSON 이 아니거나(NaN, Infinity, 범위 밖의 실수, 너무 깊은 중첩, 짝 없는 서로게이트 포함) UTF-8 이 아니면
+    FileError(mocks 기준 상대 경로)."""
     try:
         with open(path, encoding="utf-8-sig") as f:
-            return json.load(f, parse_constant=_no_constant, parse_float=_finite_float)
+            value = _parse_json(f.read())
+        if _replace_surrogates(value) != value:
+            raise ValueError('짝이 없는 서로게이트(\\ud800~\\udfff)가 있음 (UTF-8 로 쓸 수 없다. 이모지는 글자 그대로 쓴다)')
+        return value
     except json.JSONDecodeError as e:
         raise FileError(rel_path(path, mocks_dir), f"JSON 파싱 실패: {e}")
     except UnicodeDecodeError:
         raise FileError(rel_path(path, mocks_dir), "UTF-8 이 아님")
-    except ValueError as e:  # _no_constant, _finite_float. JSONDecodeError, UnicodeDecodeError 도 ValueError 라서 그 뒤에 둔다
+    except ValueError as e:  # _parse_json, 서로게이트. JSONDecodeError, UnicodeDecodeError 도 ValueError 라서 그 뒤에 둔다
         raise FileError(rel_path(path, mocks_dir), f"JSON 파싱 실패: {e}")
     except OSError as e:  # 메시지에 절대 경로가 든 str(e) 대신 이유만 쓴다(C3)
         raise FileError(rel_path(path, mocks_dir), f"읽을 수 없음 ({e.strerror or type(e).__name__})")
@@ -930,14 +968,15 @@ def parse_body(raw, content_type):
     # content-type 이 틀린 클라이언트가 있어서(curl -d 등) JSON처럼 생겼으면 먼저 JSON으로 읽는다.
     if re.match(r"^\s*[\[{]", raw):
         try:
-            # NaN 이나 범위 밖의 실수(1e999)가 든 본문은 JSON 으로 보지 않는다(응답에 끼면 JSON 이 아니게 된다)
-            return json.loads(raw, parse_constant=_no_constant, parse_float=_finite_float)
+            # NaN 이나 범위 밖의 실수(1e999)가 든 본문은 JSON 으로 보지 않는다(응답에 끼면 JSON 이 아니게 된다).
+            # 너무 깊은 본문도 그렇다. 짝 없는 서로게이트는 깨진 UTF-8 바이트처럼 대체 문자로 바꾸고 나머지는 그대로 쓴다
+            return _replace_surrogates(_parse_json(raw))
         except ValueError:
             pass
     if "application/x-www-form-urlencoded" in (content_type or ""):
         return multi_dict(parse_qsl(raw, keep_blank_values=True))  # 반복 키는 쿼리와 같이 Repeated
     try:
-        return json.loads(raw, parse_constant=_no_constant, parse_float=_finite_float)
+        return _replace_surrogates(_parse_json(raw))
     except ValueError:
         return raw
 
@@ -1691,8 +1730,12 @@ def make_handler(config):
                     chunks.append(self._read(n))
                     if self._line() not in (b"\r\n", b"\n"):
                         raise BodyError("chunk 데이터가 선언한 크기에서 끝나지 않음")
-                while self._line() not in (b"\r\n", b"\n"):  # 트레일러는 빈 줄까지 읽고 버린다
-                    pass
+                trailers, line = 0, self._line()
+                while line not in (b"\r\n", b"\n"):  # 트레일러는 빈 줄까지 읽고 버린다
+                    trailers += len(line)
+                    if trailers > MAX_TRAILERS:
+                        raise BodyError(f"chunked 본문의 트레일러가 너무 김 (상한 {MAX_TRAILERS}바이트)")
+                    line = self._line()
                 data = b"".join(chunks)
             else:
                 n = self._declared_length()

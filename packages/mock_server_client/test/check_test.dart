@@ -244,6 +244,18 @@ h(String v) => mock.scenario('\$v');
     expect(r.errors.where((e) => e.contains('int.GET.json')), isEmpty);
   });
 
+  test('d) 짝 없는 서로게이트와 너무 깊은 중첩은 JSON 이 아니다(서버와 같은 판정)', () {
+    goodApp();
+    write('e2e/mocks/ATT-104/sur.GET.json', r'{"a": "\ud800"}');
+    write(
+        'e2e/mocks/ATT-104/pair.GET.json', r'{"a": "\ud83d\ude00", "b": "[{"}');
+    write('e2e/mocks/ATT-104/deep.GET.json', '${'[' * 201}${']' * 201}');
+    final r = check();
+    expect(r.errors, hasLength(2));
+    expect(r.errors, message('e2e/mocks/ATT-104/sur.GET.json', '짝이 없는 서로게이트'));
+    expect(r.errors, message('e2e/mocks/ATT-104/deep.GET.json', '중첩이 너무 깊음'));
+  });
+
   test('e) 경고가 있는 파일도 JSON 검사는 한다', () {
     goodApp();
     write('e2e/mocks/ATT-104/data.json', 'nope');

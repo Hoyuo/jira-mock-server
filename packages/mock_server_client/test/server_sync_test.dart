@@ -63,6 +63,11 @@ void main() {
     expect(serverFilters, names('FILTERS'));
   });
 
+  test('MAX_JSON_DEPTH', () {
+    expect(constant('MAX_JSON_DEPTH').split('#').first.trim(),
+        '$serverMaxJsonDepth');
+  });
+
   // 폴더 자리 규칙, JSON 검사, 플레이스홀더 필터는 server.py --check 와 같은 판정이어야 한다.
   // 그 밖의 응답 파일 내용은 서버만 보므로 여기 목은 필터 말고는 내용이 올바르다.
   test('폴더 자리 규칙과 JSON 검사, 필터 검사가 server.py --check 와 같다', () {
@@ -109,6 +114,25 @@ void main() {
     text('ATT-1/big.GET.json', '{"a": 1e999}');
     text('ATT-1/huge.GET.json', '[1${'0' * 400}]');
 
+    // 짝 없는 서로게이트(값, 키)와 너무 깊은 중첩은 오류, 짝이 맞는 것과 상한까지의 중첩은 된다
+    String nested(int n) => '${'[' * n}${']' * n}';
+    text('ATT-1/sur.GET.json', r'{"a": "\ud800"}');
+    text('ATT-1/surkey.GET.json', r'{"\udc00\ud800": 1}');
+    text('ATT-1/pair.GET.json', r'{"a": "\ud83d\ude00 \\ud800"}');
+    text('ATT-1/deep.GET.json', nested(serverMaxJsonDepth));
+    text('ATT-1/over.GET.json', nested(serverMaxJsonDepth + 1));
+    text('ATT-1/huge_depth.GET.json', nested(200000));
+
+    // 같은 키가 두 번이면 앞의 값은 버린다. 긴 문자열도 읽는다. BOM 은 하나만 된다
+    text(
+        'ATT-1/dup.GET.json',
+        r'{"a": "\ud800", "a": 1, "b": '
+            '${nested(serverMaxJsonDepth + 1)}, "b": 1}');
+    text('ATT-1/long.GET.json', '{"a": "${'x' * 5000000}"}');
+    write('ATT-1/bom2.GET.json',
+        [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, ...utf8.encode('{}')]);
+    text('ATT-1/esc.GET.json', r'{"a": "\\", "b": "\" 1e999", "c": -1e999}');
+
     // "오류: <경로>: …" 의 (오류/경고, mocks 기준 경로)
     Set<String> keys(Iterable<String> lines, String prefix) => {
           for (final l in lines)
@@ -127,6 +151,6 @@ void main() {
     expect(py.exitCode, 1, reason: '${py.stdout}${py.stderr}');
     final server = keys(const LineSplitter().convert(py.stdout as String), '');
     expect(server, dart);
-    expect(dart, hasLength(21));
+    expect(dart, hasLength(27));
   });
 }
