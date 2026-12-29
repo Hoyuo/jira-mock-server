@@ -133,7 +133,8 @@ check_android_device() {
   ready="$(printf '%s\n' "$lines" | sed -n 's/^\(.*\) (device)$/\1/p')"
   count="$(printf '%s\n' "$ready" | grep -c . || true)"
   if [ -n "${DEVICE:-}" ]; then
-    if printf '%s\n' "$ready" | grep -Fxq -- "$DEVICE"; then return 0; fi
+    # 파이프로 넘기지 않는다. grep -q 가 먼저 끝나면 pipefail 때문에 있는 기기를 없다고 볼 수 있다(SC2337)
+    if grep -Fxq -- "$DEVICE" <<<"$ready"; then return 0; fi
     die "DEVICE=$DEVICE 가 adb devices 에 쓸 수 있는 상태(device)로 없음. 지금 목록:
 ${lines:-  (없음)}"
   fi
